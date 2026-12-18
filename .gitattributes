@@ -2,3 +2,4 @@ data/snapshot/*.pmtiles.* binary
 data/snapshot/*.bin.* binary
 *.mjs text eol=lf
 *.json text eol=lf
+data/visual.bin binary

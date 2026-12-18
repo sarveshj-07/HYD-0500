@@ -18,6 +18,8 @@ const shell=mainBytes('index.html')
 const engine=mainBytes('src/core/map.ts')
 const main=shell+engine
 console.log(`Initial JS (gzip): ${shell} B shell + ${engine} B map = ${main} B / ${performanceBudget.gzip} B`)
+const lazy=mainBytes("src/layers/visuals.ts")
+console.log("Deferred Three.js and visual passes:",lazy,"B gzip")
 let workers=0
 for(const [key,item] of Object.entries(manifest)) {
   if(item.isWorker || key.endsWith('/maplibre-gl-csp-worker.js')) {
@@ -27,5 +29,5 @@ for(const [key,item] of Object.entries(manifest)) {
   }
   if (key.endsWith('.glsl.json')) console.log('Static GLSL data:',size(item.file),'B gzip')
 }
-console.log('Main and worker JS combined:',main+workers,'B gzip')
+console.log('Startup main and worker JS combined:',main+workers,'B gzip')
 if(main>=performanceBudget.gzip) throw Error('Initial JavaScript exceeded its gzip budget')

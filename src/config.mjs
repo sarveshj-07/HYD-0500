@@ -71,14 +71,14 @@ export const credit = {
 }
 
 // Browser settings share the data pipeline's bounding box, archive zoom limits and road classes.
-// CSS receives the palette before the first paint. Layer paint and future GLSL use the same values.
+// CSS receives the palette before the first paint. Layer paint and GLSL use the same values.
 export const palette = {
   ground:'#07131e', bar:'#060e18', surface:'#091622', edge:'#293d4b',
   text:'#f3f8fc', quiet:'#a1b5c5', cyan:'#41e3fa', selected:'#ff58c3',
   arterial:'#6cf4ff', primary:'#28d3f7', secondary:'#139fc7',
   collector:'#13688a', local:'#154361', path:'#102e41',
   rail:'#ffae42', railLight:'#ffd088', park:'#074139', parkEdge:'#147461', parkText:'#8be4cb',
-  water:'#092e63', shore:'#1860ac', grid:'#285573', waterText:'#98c9ff'
+  water:'#092e63', haze:'#153348', shore:'#1860ac', grid:'#285573', waterText:'#98c9ff'
 }
 export const performanceBudget = {
   gzip:250000, mobileFps:30, desktopFps:60, mapMs:2000, taskMs:50,
@@ -99,11 +99,33 @@ export const style = /** @type {const} */ ({
     {name:'local', kinds:['residential','unclassified','living_street','service'], width:[0.3,0.86,2.4,9], opacity:1},
     {name:'path', kinds:[], width:[0.2,0.6,1.25,4], opacity:0.95}
   ],
-  roadBlur:6, glowAlpha:0.3, casing:1.6,
+  widthBase:1.4, casing:1.6,
   metro:[0.7,2.1,4,8], train:[0.5,1.15,2.8,5], sleepers:[2.8,2.5], stations:[1,3,5,7],
   stationStroke:1.5, stationZoom:12, parkAlpha:0.9, shoreWidth:1.6,
-  river:[1,2.5,6,14], stream:[0.5,1,2,5], grid:96, groundTile:128, gridAlpha:0.23, waterAlpha:0.35, textureTile:16, parkAlphaDots:0.54,
+  river:[1,2.5,6,14], stream:[0.5,1,2,5], grid:96, textureTile:16, parkAlphaDots:0.54,
   labels:{city:17, suburb:13, small:12, water:13, waterArea:220000, parkArea:800000, waterZoom:12, waterTracking:0.15, spacing:0.09,
     neighbourhood:14.5, roads:15, halo:2, gap:12, majorGap:20},
   shell:{progressFade:150, clockZone:'Asia/Kolkata', coordinateDigits:5, scalePixels:112}
+})
+
+// Shader values are CSS pixels, seconds, and local Mercator metres unless stated.
+// The geometry origin and pier spacing also feed the offline mesh compiler.
+export const visual = /** @type {const} */ ({
+  origin:[(bbox[0]+bbox[2])/2,(bbox[1]+bbox[3])/2],
+  metro:['subway','light_rail','monorail'],
+  major:['motorway','trunk','primary'],
+  grid:{spacing:1000, subdivision:10, width:1.15, tick:4, alpha:0.37, tickAlpha:0.62,
+    fadeIn:[10,12], finer:[14,16], fadeOut:[17,19]},
+  fog:{near:1.04, far:2.6, alpha:0.7, pitch:[5,48], lowPitch:0.32},
+  water:{wavelength:86, secondary:0.35, travel:0.58, cross:0.12, distortion:0.56,
+    crest:0.86, shimmer:0.28, weave:0.11, zoomFade:[11,13], nearFade:[15,18], fineScale:0.12},
+  road:{aa:0.78, depthBias:0.000001, miterLimit:2.2, pickRadius:3, touchRadius:9, selectionWidth:2.4,
+    glow:10, glowAlpha:0.56, falloff:3.8, pulsePeriod:1560, pulseFraction:0.16,
+    pulseSpeed:132, pulseGain:0.35, pulseExpand:0.85, pulseFade:[11,12.8]},
+  deck:{exaggeration:1.35, edge:1.35, rim:0.65, rimLight:0.40, shadow:2.1, shadowAlpha:0.60,
+    pierEvery:46, pierWidth:2.4, pierZoom:[15.4,16.8], pierOpacity:0.82, ramp:34},
+  reveal:{durationMs:800, split:3.5, glitch:5, stripeHeight:11, scanStep:4, scanDepth:0.16,
+    band:0.23, flash:0.15, rate:19, seed:[12.9898,78.233,43758.55], cutoff:0.74},
+  cull:{maxTriangles:32, marginMetres:180, padding:0.1},
+  profile:{samples:240, pending:64, warmup:6}
 })

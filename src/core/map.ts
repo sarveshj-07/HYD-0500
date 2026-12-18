@@ -1,4 +1,6 @@
 import {Map as MapLibreMap, MercatorCoordinate, addProtocol, removeProtocol, setWorkerUrl, setWorkerCount} from 'maplibre-gl'
+import {loadVisuals,loadMesh} from './lazy'
+import {setupMode} from '../ui/mode'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url'
 import type {archiveProtocol} from './archive'
 import {bbox, camera, performanceBudget as budget, zoom} from '../config.mjs'
@@ -28,7 +30,13 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   let centerLoaded=false
   const requested=new Set<string>()
   const received=new Set<string>()
+  const mode=setupMode()
+  const loading=new AbortController()
+  let closeVisuals:(()=>void)|undefined
   const dispose=()=>{
+    loading.abort()
+    mode.dispose()
+    closeVisuals?.()
     map.remove()
     removeProtocol('pmtiles')
   }
@@ -69,6 +77,18 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     reveal()
     protocol.clear()
     performance.mark('hyd:complete')
+    const {signal}=loading
+    Promise.all([loadVisuals(),loadMesh(signal)]).then(([module,bytes])=>{
+      if(!signal.aborted) closeVisuals=module.install(map,mode,bytes)
+    }).catch(error=>{
+      if(signal.aborted) return
+      console.error(error)
+      mode.dispose()
+      const controls=document.querySelector<HTMLElement>('.modes')!
+      controls.textContent='Visual effects unavailable'
+      controls.setAttribute('role','status')
+      document.documentElement.dataset.mode='clean'
+    })
   })
   return dispose
 }

@@ -1,4 +1,54 @@
-// Only the module identity is needed at this boundary in the foundation phase.
+// Narrow surface used by HYD, pinned to Three r187. Three ships JavaScript, so
+// keep this contract local without bringing in a separate type package.
 declare module 'three' {
-  export const REVISION: string
+  export const DoubleSide:number, GLSL3:string
+  export class Matrix4 {
+    elements:number[]
+    fromArray(data:ArrayLike<number>):this
+    makeScale(x:number,y:number,z:number):this
+    setPosition(x:number,y:number,z:number):this
+    multiply(other:Matrix4):this
+  }
+  export class Camera {projectionMatrix:Matrix4}
+  export class BufferAttribute {constructor(array:Float32Array|Uint32Array,size:number)
+    needsUpdate:boolean
+    clearUpdateRanges():void
+    addUpdateRange(start:number,count:number):void
+  }
+  export class InterleavedBuffer {constructor(array:Float32Array,stride:number)}
+  export class InterleavedBufferAttribute {constructor(data:InterleavedBuffer,size:number,offset:number)}
+  export class BufferGeometry {
+    setAttribute(name:string,data:BufferAttribute|InterleavedBufferAttribute):this
+    setDrawRange(start:number,count:number):void
+    setIndex(index:BufferAttribute|number[]):this
+    dispose():void
+  }
+  export class FramebufferTexture {
+    constructor(width:number,height:number)
+    image:{width:number,height:number}
+    dispose():void
+  }
+  export class RawShaderMaterial {
+    constructor(parameters:{
+      vertexShader:string, fragmentShader:string, glslVersion:string, defines:Record<string,number>,
+      uniforms:Record<string,{value:unknown}>,side:number,transparent:boolean,forceSinglePass:boolean,
+      depthTest:boolean,depthWrite:boolean
+    })
+    dispose():void
+  }
+  export class Mesh {
+    constructor(geometry:BufferGeometry,material:RawShaderMaterial)
+    geometry:BufferGeometry
+    material:RawShaderMaterial
+    frustumCulled:boolean
+  }
+  export class WebGLRenderer {
+    constructor(parameters:{canvas:HTMLCanvasElement,context:WebGL2RenderingContext})
+    autoClear:boolean
+    sortObjects:boolean
+    render(mesh:Mesh,camera:Camera):void
+    resetState():void
+    copyFramebufferToTexture(texture:FramebufferTexture):void
+    dispose():void
+  }
 }

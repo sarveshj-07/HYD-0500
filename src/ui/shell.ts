@@ -10,7 +10,7 @@ export function element<T extends HTMLElement=HTMLElement>(id:string):T {
 export function setupShell() {
   const root=document.documentElement
   for (const [token,value] of Object.entries(palette)) root.style.setProperty('--'+token,value)
-  root.style.setProperty('--grid',style.grid+'px')
+  root.style.setProperty('--splash-grid',style.grid+'px')
   const time=element('time')
   const formatter=new Intl.DateTimeFormat('en-GB',{timeZone:style.shell.clockZone,timeStyle:'medium',hourCycle:'h23'})
   const tick=()=>{time.textContent=formatter.format(new Date())}

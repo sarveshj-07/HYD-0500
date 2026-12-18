@@ -1,8 +1,7 @@
 import type {Map as CityMap} from 'maplibre-gl'
 import {palette,style} from '../config.mjs'
 
-// Native fill patterns follow the map surface as the camera moves. Drawing a single
-// repeat tile keeps the grid out of the road data and costs no per-frame DOM work.
+// Native park pattern and area icons stay crisp above the custom layers.
 export function addPatterns(map:CityMap) {
   function image(id:string,size:number,draw:(ctx:CanvasRenderingContext2D)=>void) {
     const canvas=document.createElement('canvas')
@@ -13,33 +12,7 @@ export function addPatterns(map:CityMap) {
     draw(ctx)
     map.addImage(id,ctx.getImageData(0,0,canvas.width,canvas.height),{pixelRatio:ratio})
   }
-  const tile=style.groundTile
-  image('ground-grid',tile,ctx=>{
-    const mid=tile/2
-    ctx.fillStyle=palette.ground
-    ctx.fillRect(0,0,tile,tile)
-    ctx.fillStyle=palette.grid
-    ctx.globalAlpha=style.gridAlpha
-    ctx.fillRect(0,mid,tile,1)
-    ctx.fillRect(mid,0,1,tile)
-    ctx.globalAlpha=style.gridAlpha*2.5
-    ctx.fillRect(mid-4,mid,9,1)
-    ctx.fillRect(mid,mid-4,1,9)
-  })
   const size=style.textureTile
-  image('ripples',size,ctx=>{
-    ctx.fillStyle=palette.water
-    ctx.fillRect(0,0,size,size)
-    ctx.strokeStyle=palette.shore
-    ctx.globalAlpha=style.waterAlpha
-    ctx.lineWidth=0.65
-    ctx.beginPath()
-    for(let x=-size;x<size;x+=size/2) {
-      ctx.moveTo(x,size)
-      ctx.lineTo(x+size,0)
-    }
-    ctx.stroke()
-  })
   image('tree-cover',size,ctx=>{
     ctx.fillStyle=palette.park
     ctx.fillRect(0,0,size,size)

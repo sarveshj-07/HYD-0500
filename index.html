@@ -17,6 +17,8 @@
     <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/></symbol>
     <symbol id="shrink" viewBox="0 0 24 24"><path d="M8 4v5H3m18 0h-5V4m0 16v-5h5M3 15h5v5"/></symbol>
     <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2.5"/><path d="M5.5 9h.1m4.2 0h.1m4.2 0h.1m4.2 0h.1M5.5 12.3h.1m4.2 0h.1m4.2 0h.1m4.2 0h.1M8.3 15.6h7.4"/></symbol>
+    <symbol id="aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m14.7 2.9-5.3 8.9m11.8-2.3H10.8m7.9 9.4-5.2-9.4m-4.2 11.6 5.3-8.9M2.8 14.5h10.4M5.3 5.1l5.2 9.4"/></symbol>
+    <symbol id="clean-icon" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="2"/></symbol>
     <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.6 2.1"/></symbol>
     <symbol id="focus" viewBox="0 0 24 24"><circle r="7.8" cx="12" cy="12"/><circle r="2.5" cx="12" cy="12"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M4.5 12h15M12 4.5v15"/></symbol>
@@ -30,6 +32,10 @@
       <h1>HYD-0500</h1>
     </div>
     <span class="location"><svg class="icon"><use href="#pin"/></svg>Hyderabad, India</span>
+    <div class="modes" role="group" aria-label="Visual style">
+      <button id="cinematic" aria-label="Cinematic" aria-pressed="false" title="Cinematic · animated effects"><svg class="icon"><use href="#aperture"/></svg><span>Cinematic</span></button>
+      <button id="clean" aria-label="Clean" aria-pressed="false" title="Clean · static map"><svg class="icon"><use href="#clean-icon"/></svg><span>Clean</span></button>
+    </div>
     <div class="clock"><svg class="icon"><use href="#clock"/></svg><time id="time"></time><span>IST</span></div>
     <div class="tools">
       <button id="shortcuts" class="square" aria-label="Map controls" title="Map controls (?)" aria-haspopup="dialog"><svg class="icon"><use href="#keys"/></svg></button>
@@ -97,6 +103,7 @@
       <div><dt>Zoom</dt><dd>Scroll, pinch or <kbd>+</kbd> <kbd>−</kbd></dd></div>
       <div><dt>Rotate</dt><dd>Right-drag or <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dd></div>
       <div><dt>Tilt</dt><dd>Right-drag or <kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+      <div><dt>Highlight road</dt><dd>Hover or tap, <kbd>Esc</kbd> to clear</dd></div>
       <div><dt>Initial view</dt><dd><kbd>Home</kbd></dd></div>
     </dl>
     <p>On touchscreens, twist two fingers to rotate or slide both together to tilt.</p>

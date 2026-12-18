@@ -1,0 +1,220 @@
+import {Camera, DoubleSide, FramebufferTexture, GLSL3, Matrix4, Mesh, RawShaderMaterial, WebGLRenderer,
+  type BufferGeometry} from 'three'
+import type {Map as CityMap, CustomLayerInterface,CustomRenderMethodInput} from 'maplibre-gl'
+import {visual,style,palette} from '../config.mjs'
+import {metresPerWorld,origin,interpolate} from '../utils/space.mjs'
+import {profile} from '../core/profile'
+import {roadOpacity} from './base'
+import {bounds,geometry,plane} from './mesh'
+import {highlights} from './highlight'
+import type {setupMode} from '../ui/mode'
+import groundVertex from '../shaders/visual/ground.vert?raw'
+import gridFragment from '../shaders/visual/grid.frag?raw'
+import waterFragment from '../shaders/visual/water.frag?raw'
+import fogFragment from '../shaders/visual/fog.frag?raw'
+import roadVertex from '../shaders/visual/road.vert?raw'
+import roadFragment from '../shaders/visual/road.frag?raw'
+import screenVertex from '../shaders/visual/screen.vert?raw'
+import revealFragment from '../shaders/visual/reveal.frag?raw'
+
+const {road:r,deck:d,water:w,grid:g,fog:f,reveal:t}=visual
+// MapLibre writes sRGB bytes. Raw materials write matching display values
+// directly, bypassing Three's normal linear-light to display conversion.
+const rgb=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
+const uniform=<T>(value:T)=>({value})
+function fade(stops:readonly [number,number],x:number) {
+  const k=Math.max(0,Math.min(1,(x-stops[0])/(stops[1]-stops[0])))
+  return k*k*(3-2*k)
+}
+
+export function install(map:CityMap,mode:ReturnType<typeof setupMode>,bytes:ArrayBuffer) {
+  const data=geometry(bytes)
+  let dirty=true
+  const moved=()=>{dirty=true}
+  map.on('move',moved)
+  const canvas=map.getCanvas()
+  const gl=canvas.getContext('webgl2')!
+  const timer=new URLSearchParams(location.search).get('profile')==='1'?profile(gl,map):undefined
+  const camera=new Camera()
+  const unit=1/metresPerWorld
+  // Compose the normalized Mercator transform in double precision. Geometry
+  // stays near the city origin in local metres, avoiding z19 float jitter.
+  const local=new Matrix4().makeScale(unit,unit,unit).setPosition(origin[0]!,origin[1]!,0)
+  const widthStops=[...style.roads.map(c=>c.width),style.metro,style.train]
+  const widths=new Float32Array(widthStops.length*4)
+  style.roads.forEach((c,i)=>widths.set(rgb(palette[c.name]).map(x=>x*c.opacity),4*i))
+  for(let i=style.roads.length;i<widthStops.length;i++) widths.set(rgb(palette.rail),i*4)
+  const selection=highlights(map,data,camera.projectionMatrix,widths)
+  const ground=plane(bounds)
+  const screen=plane([-1,-1,1,1])
+  const u={
+    viewport:uniform([0,0]),pixelRatio:uniform(1),zoom:uniform(0),bounds:uniform(bounds),
+    seconds:uniform(0),gridColor:uniform(rgb(palette.grid)),gridShape:uniform([g.spacing,g.subdivision,g.width,g.tick]),
+    gridStrength:uniform([0,0,g.alpha,g.tickAlpha]),haze:uniform(rgb(palette.haze)),depth:uniform([0,f.near,f.far,0]),
+    shoreColor:uniform(rgb(palette.shore)),wave:uniform<number[]>([w.wavelength,w.secondary,w.travel,w.cross]),
+    sparkle:uniform([w.distortion,w.crest,w.shimmer,w.weave]),waterFade:uniform(0),
+    widths:uniform(widths),deck:uniform([d.exaggeration,d.edge,d.rim,d.rimLight]),feather:uniform(r.aa),
+    metresPerPixel:uniform(1),depthBias:uniform(r.depthBias),
+    expand:uniform(0),intensity:uniform(1),pulse:uniform([r.pulsePeriod,r.pulseFraction,r.pulseSpeed,r.pulseGain]),
+    halo:uniform<number[]>([r.selectionWidth,r.glow,r.glowAlpha,r.falloff]),asphalt:uniform(rgb(palette.ground)),
+    magenta:uniform(rgb(palette.selected)),cyan:uniform(rgb(palette.cyan)),
+    frame:uniform<FramebufferTexture|null>(null),progress:uniform(1),rate:uniform(t.rate),seed:uniform([...t.seed]),
+    scan:uniform([t.stripeHeight,t.scanStep,t.scanDepth,t.band]),glitch:uniform([t.split,t.glitch,t.cutoff,t.flash])
+  }
+  const materials=new Set<RawShaderMaterial>()
+  function pass(buffer:BufferGeometry,vertexShader:string,fragmentShader:string,define='',test=false,write=false) {
+    const material=new RawShaderMaterial({
+      vertexShader,fragmentShader,uniforms:u,glslVersion:GLSL3,
+      defines:define?{CLASS_COUNT:widthStops.length,[define]:1}:{},
+      depthTest:test,depthWrite:write,side:DoubleSide,forceSinglePass:true,transparent:buffer!==screen
+    })
+    materials.add(material)
+    const mesh=new Mesh(buffer,material)
+    // The combined projection includes the view. Mesh windows already cull
+    // the geometry, so skip a second traversal and sphere calculation.
+    mesh.frustumCulled=false
+    return mesh
+  }
+  const grid=pass(ground,groundVertex,gridFragment)
+  const water=pass(data.water,groundVertex,waterFragment)
+  const fog=pass(ground,groundVertex,fogFragment)
+  const shadow=pass(data.decks,roadVertex,roadFragment,'SHADOW')
+  const piers=pass(data.piers,roadVertex,roadFragment,'PIER',true,false)
+  const deck=pass(data.decks,roadVertex,roadFragment,'DECK',true,true)
+  const pulse=pass(data.pulse,roadVertex,roadFragment,'PULSE',true)
+  const highlight=pass(data.decks,roadVertex,roadFragment,'HIGHLIGHT',true)
+  const reveal=pass(screen,screenVertex,revealFragment)
+  let renderer:WebGLRenderer|undefined
+  let cinematic=false,ready=false,start=-Infinity,lastZoom=-1
+  const stamp=performance.now()
+  function beginFrame(args:CustomRenderMethodInput) {
+    if(!renderer) {
+      renderer=new WebGLRenderer({canvas,context:gl})
+      renderer.autoClear=false
+      renderer.sortObjects=false
+    }
+    const now=performance.now()
+    if(dirty) {
+      data.update(map.getBounds())
+      dirty=false
+    }
+    timer?.frame(now,cinematic && !document.hidden)
+    if(cinematic && start===Infinity) {
+      start=now
+      performance.clearMarks('hyd:reveal')
+      performance.mark('hyd:reveal')
+    }
+    const zoom=map.getZoom(),height=canvas.height/map.getPixelRatio()
+    camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix).multiply(local)
+    u.viewport.value[0]=canvas.width/map.getPixelRatio()
+    u.viewport.value[1]=height
+    u.pixelRatio.value=map.getPixelRatio()
+    u.depth.value[0]=height/(2*Math.tan(args.fov/2))
+    u.depth.value[3]=f.alpha*(f.lowPitch+(1-f.lowPitch)*fade(f.pitch,map.getPitch()))
+    u.seconds.value=(now-stamp)/1000
+    if(zoom!==lastZoom) {
+      lastZoom=u.zoom.value=zoom
+      // A complete MapLibre world is 512 CSS pixels wide at zoom zero.
+      u.metresPerPixel.value=metresPerWorld/(512*2**zoom)
+      widthStops.forEach((stops,i)=>{widths[4*i+3]=interpolate(stops,zoom)!/2})
+      u.gridStrength.value[0]=fade(g.finer,zoom)
+      u.gridStrength.value[1]=fade(g.fadeIn,zoom)*(1-fade(g.fadeOut,zoom))
+      u.waterFade.value=fade(w.zoomFade,zoom)
+      u.wave.value[0]=w.wavelength*(1-(1-w.fineScale)*fade(w.nearFade,zoom))
+    }
+    renderer.resetState()
+    if(cinematic && u.gridStrength.value[1]) draw('grid',grid)
+  }
+  function draw(name:string,mesh:Mesh,expand=0,intensity=1) {
+    u.expand.value=expand
+    u.intensity.value=intensity
+    const measure=timer?.start(name)
+    if(mesh===reveal) renderer!.copyFramebufferToTexture(u.frame.value!)
+    renderer!.render(mesh,camera)
+    if(measure) timer!.end()
+  }
+  function surface() {
+    if(!cinematic || !u.waterFade.value) return
+    renderer!.resetState()
+    draw('water',water)
+  }
+  function transport() {
+    renderer!.resetState()
+    const zoom=u.zoom.value
+    draw('shadows',shadow,d.shadow,d.shadowAlpha)
+    const pillars=fade(d.pierZoom,zoom)
+    if(pillars) draw('piers',piers,d.pierWidth/2,pillars*d.pierOpacity)
+    draw('decks',deck,d.edge)
+    const strength=fade(r.pulseFade,zoom)
+    if(cinematic && strength) draw('pulse',pulse,r.pulseExpand,strength)
+    if(selection.shape) {
+      highlight.geometry=selection.shape
+      u.halo.value[2]=cinematic?r.glowAlpha:0
+      draw('highlight',highlight,r.selectionWidth+(cinematic?r.glow:0))
+    }
+    if(cinematic && map.getPitch()>0) draw('fog',fog)
+  }
+  function releaseFrame() {
+    u.frame.value?.dispose()
+    u.frame.value=null
+  }
+  function finish() {
+    const elapsed=performance.now()-start
+    if(cinematic && elapsed<t.durationMs) {
+      renderer!.resetState()
+      const {width,height}=canvas
+      if(u.frame.value?.image.width!==width || u.frame.value.image.height!==height) {
+        releaseFrame()
+        u.frame.value=new FramebufferTexture(width,height)
+      }
+      u.progress.value=elapsed/t.durationMs
+      draw('reveal',reveal)
+    } else if(start!==-Infinity || u.frame.value) {
+      start=-Infinity
+      releaseFrame()
+      performance.clearMarks('hyd:settled')
+      performance.mark('hyd:settled')
+    }
+    if(!ready) {
+      ready=true
+      performance.mark('hyd:visuals')
+    }
+    if(cinematic && !document.hidden && (u.waterFade.value || u.zoom.value>r.pulseFade[0] || start!==-Infinity))
+      map.triggerRepaint()
+  }
+  function wake() {if(!document.hidden) map.triggerRepaint()}
+  document.addEventListener('visibilitychange',wake)
+  mode.connect(enabled=>{
+    cinematic=enabled
+    start=enabled?Infinity:-Infinity
+    map.triggerRepaint()
+  })
+
+  // The first 3D layer establishes MapLibre's shared depth range. Keep all
+  // four insertion points on one GL context, camera, depth buffer and clock.
+  const layers:string[]=[]
+  function layer(id:string,render:(args:CustomRenderMethodInput)=>void,before?:string,renderingMode:CustomLayerInterface['renderingMode']='3d') {
+    map.addLayer({id,type:'custom',renderingMode,render:(_,args)=>render(args)},before)
+    layers.push(id)
+  }
+  layer('metric-grid',beginFrame,'parks')
+  layer('water-surface',surface,'shore','2d')
+  layer('transport-3d',transport,'stations')
+  layer('layer-reveal',finish,undefined,'2d')
+  // Retain the native fallback until the complete local mesh is available.
+  for(const id of ['roads','rail-casing','rail','metro'])
+    map.setPaintProperty(id,'line-opacity',['case',['>', ['get','offset_m'],0],0,id==='roads'?roadOpacity():1])
+
+  return ()=>{
+    document.removeEventListener('visibilitychange',wake)
+    map.off('move',moved)
+    // MapLibre destroys its style before emitting webglcontextlost.
+    if(!gl.isContextLost()) for(const id of layers.reverse()) if(map.getLayer(id)) map.removeLayer(id)
+    timer?.dispose()
+    selection.dispose()
+    releaseFrame()
+    for(const geo of [ground,screen,data.decks,data.water,data.pulse,data.piers]) geo.dispose()
+    for(const material of materials) material.dispose()
+    renderer?.dispose()
+  }
+}
