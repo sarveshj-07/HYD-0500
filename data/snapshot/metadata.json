@@ -1,0 +1,206 @@
+{
+  "name": "HYD-0500",
+  "bbox": [
+    78.2,
+    17.2,
+    78.7,
+    17.6
+  ],
+  "crs": "OGC:CRS84",
+  "license": "ODbL-1.0",
+  "attribution": {
+    "city": "© OpenStreetMap contributors (ODbL 1.0)",
+    "buildings": "© OpenStreetMap contributors · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft Global ML Building Footprints · ODbL 1.0"
+  },
+  "sources": {
+    "geofabrik": "https://download.geofabrik.de/asia/india/india-261201.osm.pbf",
+    "overture": "2026-12-16.0",
+    "indiaSHA256": "e9b2f0a39d1bf6931b0d15fe3f17e81af79a3dcb1e5d9b8b0577ade553ef02bb",
+    "partitions": {
+      "00298": "d43c1f1d4aaa612006f7c27471dc3615da67f3f6da5647e4642d6ef01f434297"
+    }
+  },
+  "buildings": {
+    "total": 1650497,
+    "unique_ids": 1650497,
+    "overture": 170,
+    "osm": 2,
+    "levels": 1717,
+    "estimated_default": 1648608,
+    "unmatched_by_id": 30,
+    "matched_by_geometry": 26
+  },
+  "files": {
+    "city.pmtiles": {
+      "bytes": 25112778,
+      "sha256": "3a368510c8a4886a6eee9af499b0d3377e396e71d6b09a19a088c77220d596f6",
+      "tiles": 9313,
+      "maxTileBytes": 110160,
+      "minzoom": 9,
+      "maxzoom": 16,
+      "layers": [
+        {
+          "id": "landuse",
+          "fields": {
+            "amenity": "String",
+            "building": "String",
+            "building:levels": "Number",
+            "height": "Number",
+            "highway": "String",
+            "landuse": "String",
+            "layer": "Number",
+            "leisure": "String",
+            "name": "String",
+            "natural": "String",
+            "park": "Boolean",
+            "railway": "String"
+          },
+          "minzoom": 11,
+          "maxzoom": 16
+        },
+        {
+          "id": "places",
+          "fields": {
+            "amenity": "String",
+            "name": "String",
+            "rank": "Number"
+          },
+          "minzoom": 9,
+          "maxzoom": 16
+        },
+        {
+          "id": "pois",
+          "fields": {
+            "amenity": "String",
+            "bridge": "String",
+            "building": "String",
+            "building:levels": "Number",
+            "height": "Number",
+            "highway": "String",
+            "landuse": "String",
+            "layer": "Number",
+            "leisure": "String",
+            "name": "String",
+            "natural": "String",
+            "public_transport": "String",
+            "railway": "String"
+          },
+          "minzoom": 11,
+          "maxzoom": 16
+        },
+        {
+          "id": "rail",
+          "fields": {
+            "amenity": "String",
+            "bridge": "String",
+            "building": "String",
+            "highway": "String",
+            "layer": "Number",
+            "metro": "Boolean",
+            "name": "String",
+            "offset_m": "Number",
+            "public_transport": "String",
+            "railway": "String"
+          },
+          "minzoom": 10,
+          "maxzoom": 16
+        },
+        {
+          "id": "roads",
+          "fields": {
+            "bridge": "String",
+            "building": "String",
+            "building:levels": "Number",
+            "height": "Number",
+            "highway": "String",
+            "lanes": "Number",
+            "layer": "Number",
+            "leisure": "String",
+            "name": "String",
+            "natural": "String",
+            "offset_m": "Number"
+          },
+          "minzoom": 9,
+          "maxzoom": 16
+        },
+        {
+          "id": "water",
+          "fields": {
+            "amenity": "String",
+            "bridge": "String",
+            "landuse": "String",
+            "layer": "Number",
+            "leisure": "String",
+            "name": "String",
+            "natural": "String",
+            "waterway": "String"
+          },
+          "minzoom": 9,
+          "maxzoom": 16
+        }
+      ]
+    },
+    "buildings.pmtiles": {
+      "bytes": 127473795,
+      "sha256": "36fe834fc95dcbbf63f0c2d425a103a99b95cfe61853df2aabc0db6df4c52e4b",
+      "tiles": 9293,
+      "maxTileBytes": 398879,
+      "minzoom": 13,
+      "maxzoom": 16,
+      "layers": [
+        {
+          "id": "buildings",
+          "fields": {
+            "building": "String",
+            "building:levels": "Number",
+            "height": "Number",
+            "height_source": "String",
+            "name": "String"
+          },
+          "minzoom": 13,
+          "maxzoom": 16
+        }
+      ]
+    },
+    "roads.bin": {
+      "bytes": 19134564,
+      "sha256": "00ebdb715a491b25ee3f6ec9d9d5875ce5304f08af266dfa399ac010be081426",
+      "nodes": 618125,
+      "edges": 709477,
+      "oneway": 78220,
+      "precision": 10000000,
+      "classes": [
+        "motorway",
+        "motorway_link",
+        "trunk",
+        "trunk_link",
+        "primary",
+        "primary_link",
+        "secondary",
+        "secondary_link",
+        "tertiary",
+        "tertiary_link",
+        "unclassified",
+        "residential",
+        "living_street",
+        "service"
+      ],
+      "speedKmh": {
+        "motorway": 85,
+        "motorway_link": 40,
+        "trunk": 65,
+        "trunk_link": 35,
+        "primary": 45,
+        "primary_link": 30,
+        "secondary": 35,
+        "secondary_link": 25,
+        "tertiary": 30,
+        "tertiary_link": 20,
+        "unclassified": 25,
+        "residential": 20,
+        "living_street": 10,
+        "service": 12
+      }
+    }
+  }
+}
