@@ -1,4 +1,5 @@
 // All coordinates are WGS84 longitude, latitude. Speeds and vertical offsets are model inputs.
+/** @type {[number,number,number,number]} */
 export const bbox = [78.20, 17.20, 78.70, 17.60]
 export const sources = {
   india: 'https://download.geofabrik.de/asia/india/india-261201.osm.pbf',
@@ -9,10 +10,11 @@ export const sources = {
     '00298': 'd43c1f1d4aaa612006f7c27471dc3615da67f3f6da5647e4642d6ef01f434297'
   }
 }
+const env = typeof process === "undefined" ? {} : process.env
 export const tools = {
-  osmium: process.env.OSMIUM || 'osmium',
-  duckdb: process.env.DUCKDB || 'duckdb',
-  tippecanoe: process.env.TIPPECANOE || 'tippecanoe'
+  osmium: env.OSMIUM || 'osmium',
+  duckdb: env.DUCKDB || 'duckdb',
+  tippecanoe: env.TIPPECANOE || 'tippecanoe'
 }
 export const budget = {
   threads: 4, duckdbMemory: '4GB', tileBytes: 500_000,
@@ -67,3 +69,41 @@ export const credit = {
   city: '© OpenStreetMap contributors (ODbL 1.0)',
   buildings: '© OpenStreetMap contributors · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft Global ML Building Footprints · ODbL 1.0'
 }
+
+// Browser settings share the data pipeline's bounding box, archive zoom limits and road classes.
+// CSS receives the palette before the first paint. Layer paint and future GLSL use the same values.
+export const palette = {
+  ground:'#07131e', bar:'#060e18', surface:'#091622', edge:'#293d4b',
+  text:'#f3f8fc', quiet:'#a1b5c5', cyan:'#41e3fa', selected:'#ff58c3',
+  arterial:'#6cf4ff', primary:'#28d3f7', secondary:'#139fc7',
+  collector:'#13688a', local:'#154361', path:'#102e41',
+  rail:'#ffae42', railLight:'#ffd088', park:'#074139', parkEdge:'#147461', parkText:'#8be4cb',
+  water:'#092e63', shore:'#1860ac', grid:'#285573', waterText:'#98c9ff'
+}
+export const performanceBudget = {
+  gzip:250000, mobileFps:30, desktopFps:60, mapMs:2000, taskMs:50,
+  revealFraction:0.6, warmRadius:0.35, warmTiles:9, tileWorkers:2, pixelRatio:2, tileCache:96, loadTimeout:30000
+}
+export const camera = {
+  longitude:78.4652, compactLongitude:78.474, compactWidth:760, latitude:17.417, zoom:13.03, pitch:25, bearing:0,
+  maxPitch:65, maxZoom:19, duration:300, zoomStep:1, northSnap:5
+}
+
+export const style = /** @type {const} */ ({
+  zooms:[10,13,16,19],
+  roads:[
+    {name:'arterial', kinds:['motorway','trunk'], width:[1.1,2.55,6.3,19], opacity:1},
+    {name:'primary', kinds:['primary','motorway_link','trunk_link'], width:[0.85,2,5.5,16], opacity:0.98},
+    {name:'secondary', kinds:['secondary','primary_link'], width:[0.65,1.55,4.5,14], opacity:0.95},
+    {name:'collector', kinds:['tertiary','secondary_link','tertiary_link'], width:[0.5,1.2,3.4,12], opacity:0.95},
+    {name:'local', kinds:['residential','unclassified','living_street','service'], width:[0.3,0.86,2.4,9], opacity:1},
+    {name:'path', kinds:[], width:[0.2,0.6,1.25,4], opacity:0.95}
+  ],
+  roadBlur:6, glowAlpha:0.3, casing:1.6,
+  metro:[0.7,2.1,4,8], train:[0.5,1.15,2.8,5], sleepers:[2.8,2.5], stations:[1,3,5,7],
+  stationStroke:1.5, stationZoom:12, parkAlpha:0.9, shoreWidth:1.6,
+  river:[1,2.5,6,14], stream:[0.5,1,2,5], grid:96, groundTile:128, gridAlpha:0.23, waterAlpha:0.35, textureTile:16, parkAlphaDots:0.54,
+  labels:{city:17, suburb:13, small:12, water:13, waterArea:220000, parkArea:800000, waterZoom:12, waterTracking:0.15, spacing:0.09,
+    neighbourhood:14.5, roads:15, halo:2, gap:12, majorGap:20},
+  shell:{progressFade:150, clockZone:'Asia/Kolkata', coordinateDigits:5, scalePixels:112}
+})

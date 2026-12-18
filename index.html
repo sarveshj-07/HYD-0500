@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#060e18">
+  <title>HYD-0500 · Hyderabad</title>
+  <link rel="icon" href="./src/ui/mark.svg">
+  <link rel="stylesheet" href="./src/ui/shell.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5L2 7Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M12 11v5.2m0-9v.5" stroke-width="2.3"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M8 4v5H3m18 0h-5V4m0 16v-5h5M3 15h5v5"/></symbol>
+    <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2.5"/><path d="M5.5 9h.1m4.2 0h.1m4.2 0h.1m4.2 0h.1M5.5 12.3h.1m4.2 0h.1m4.2 0h.1m4.2 0h.1M8.3 15.6h7.4"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.6 2.1"/></symbol>
+    <symbol id="focus" viewBox="0 0 24 24"><circle r="7.8" cx="12" cy="12"/><circle r="2.5" cx="12" cy="12"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M4.5 12h15M12 4.5v15"/></symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M4.5 12h15"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="center" viewBox="0 0 24 24"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4"/><circle cx="12" cy="12" r="3"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./src/ui/mark.svg" alt="" width="40" height="40">
+      <h1>HYD-0500</h1>
+    </div>
+    <span class="location"><svg class="icon"><use href="#pin"/></svg>Hyderabad, India</span>
+    <div class="clock"><svg class="icon"><use href="#clock"/></svg><time id="time"></time><span>IST</span></div>
+    <div class="tools">
+      <button id="shortcuts" class="square" aria-label="Map controls" title="Map controls (?)" aria-haspopup="dialog"><svg class="icon"><use href="#keys"/></svg></button>
+      <button id="fullscreen" class="square" title="Enter fullscreen" aria-label="Enter fullscreen"><svg class="icon"><use href="#expand"/></svg></button>
+    </div>
+  </header>
+  <main id="viewport" aria-label="Hyderabad map" aria-busy="true">
+    <div id="map"></div>
+    <div class="shade" aria-hidden="true"></div>
+    <div id="overlays" hidden>
+      <aside class="drawer left" aria-label="Layers">
+        <button id="layers-button" class="toggle" aria-expanded="false" aria-controls="layers-panel">
+          <svg class="icon"><use href="#layers"/></svg>Layers<svg class="icon arrow"><use href="#down"/></svg>
+        </button>
+        <div id="layers-panel" class="panel" role="region" aria-labelledby="layers-button" hidden></div>
+      </aside>
+      <aside class="drawer right" aria-label="Map info">
+        <button id="info-button" class="toggle" aria-expanded="false" aria-controls="info-panel">
+          <svg class="icon"><use href="#info"/></svg>Map info<svg class="icon arrow"><use href="#down"/></svg>
+        </button>
+        <div id="info-panel" class="panel" role="region" aria-labelledby="info-button" hidden></div>
+      </aside>
+      <div class="navigation" role="group" aria-label="Map navigation">
+        <button id="north" aria-label="Reset north and level the map" title="Reset north and pitch">
+          <svg id="dial" viewBox="0 0 56 56" aria-hidden="true">
+            <circle cx="28" cy="28" r="24" fill="none" stroke="var(--quiet)" stroke-width="3" stroke-dasharray="1 8.425" opacity=".65"/>
+            <path fill="var(--surface)" d="M19 2h18v12H19z"/>
+            <text x="28" y="14" text-anchor="middle">N</text>
+            <path d="m28 17 8 23-8-5.5L20 40z" fill="var(--cyan)"/>
+            <path d="M28 17v17.5L20 40z" fill="var(--secondary)"/>
+          </svg>
+        </button>
+        <div class="zoom">
+          <button id="zin" aria-label="Zoom in" title="Zoom in (+)"><svg class="icon"><use href="#plus"/></svg></button>
+          <button id="zout" aria-label="Zoom out" title="Zoom out (−)"><svg class="icon"><use href="#minus"/></svg></button>
+        </div>
+        <button id="home" class="square" aria-label="Return to initial view" title="Return to initial view (Home)"><svg class="icon"><use href="#focus"/></svg></button>
+      </div>
+      <div class="scale"><span id="distance"></span><div id="ruler"></div></div>
+    </div>
+    <section class="splash" id="splash" aria-labelledby="message">
+      <div class="splash-inner">
+        <img src="./src/ui/mark.svg" alt="" width="60" height="60">
+        <h2 id="message" role="status">Starting HYD-0500</h2>
+        <div class="loading"><progress id="progress" max="100" value="0" aria-label="Map loading"></progress><span id="percent">0%</span></div>
+        <p id="problem" hidden></p>
+        <button id="retry" hidden>Try again</button>
+      </div>
+      <noscript>Please enable JavaScript to use the interactive map.</noscript>
+    </section>
+  </main>
+  <footer class="statusbar">
+    <div class="coordinates" aria-label="Map center"><svg class="icon"><use href="#center"/></svg><span id="lat">—</span><span id="lon">—</span></div>
+    <dl class="readout">
+      <div><dt>Zoom</dt><dd id="zoom">—</dd></div>
+      <div><dt>Pitch</dt><dd id="pitch">—</dd></div>
+      <div><dt>Bearing</dt><dd id="bearing">—</dd></div>
+    </dl>
+    <div class="credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></div>
+  </footer>
+  <dialog id="help" aria-labelledby="help-title">
+    <div class="dialog-heading"><h2 id="help-title">Map controls</h2><button id="close" aria-label="Close map controls"><svg class="icon"><use href="#x"/></svg></button></div>
+    <dl>
+      <div><dt>Pan</dt><dd>Drag or arrow keys</dd></div>
+      <div><dt>Zoom</dt><dd>Scroll, pinch or <kbd>+</kbd> <kbd>−</kbd></dd></div>
+      <div><dt>Rotate</dt><dd>Right-drag or <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dd></div>
+      <div><dt>Tilt</dt><dd>Right-drag or <kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+      <div><dt>Initial view</dt><dd><kbd>Home</kbd></dd></div>
+    </dl>
+    <p>On touchscreens, twist two fingers to rotate or slide both together to tilt.</p>
+  </dialog>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

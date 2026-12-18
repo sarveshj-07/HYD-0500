@@ -1,19 +1,55 @@
-# HYD-0500 · Hyderabad data
+# HYD-0500 · Hyderabad
 
-Phase 1 produces static vector tiles and a motor-vehicle road graph for **78.20° E, 17.20° N to 78.70° E, 17.60° N**. The repository contains the pipeline and a verified snapshot. It has no map UI, API, tile server or runtime dependency on a data provider.
+Phase 2 is a strict TypeScript and Vite application. MapLibre GL JS renders the Hyderabad snapshot from a local PMTiles vector archive. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
 
-## Build and verify a clean clone
+## Run the map
 
-Use Node.js 24 LTS and npm. Run the following in the repository root.
+Use Node.js 24 LTS and npm in the project directory.
 
 ```sh
 npm install && npm run build
+npm run preview
+```
+
+Open the local URL printed by Vite. Use `npm run dev` for development with hot reload. It reassembles the snapshot before serving. Use HTTP even for local testing because PMTiles requires range requests.
+
+- Pan by dragging or using arrow keys while the map is focused. Scroll, pinch or use the + and − buttons to zoom. Right-drag vertically to pitch and horizontally to rotate. On touchscreens use two fingers. With the keyboard hold Shift while using the arrow keys.
+- The compass levels the view and points north. The target button or Home returns to the initial view near Hussain Sagar. Use ? for shortcuts. The status bar follows the camera. The Layers and Map info drawers open empty as specified for Phase 2. Escape closes them.
+- A progress screen covers initialization. A WebGL 2 failure displays recovery instructions. Reduced-motion preferences disable the reveal animation and camera button transitions. Screen width determines the initial longitude to keep the lake in view.
+
+## Verify the foundation
+
+```sh
+npm test
+npm run typecheck
+npm run size
 npm run data:verify
 ```
 
-The first command runs the unit tests and assembles the snapshot in **`dist/data/`**. It checks each file against its byte count and SHA-256 digest before replacing the previous build. It needs no GIS software, account, API key or source download. The Git snapshot uses parts of at most 48 MiB to keep individual files below common host limits. **Deploy the assembled directory**, keeping all four files together.
+The build runs the tests, strict TypeScript checks and bundle size check. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. The 3D engine is behind an unused dynamic import, so Vite omits it entirely from this phase. No routing, isochrone or query worker starts.
 
-The second command decompresses the PMTiles v3 directories, walks every tile entry, checks gzip and MVT structure, verifies layer names, IDs, permitted keys, road and building zoom rules, positive heights, provenance, tile byte limits and the graph's bounds, indices, lengths, speeds and directions. It compares the results and SHA-256 digests with `metadata.json`. Use `npm test` for the fast unit tests alone.
+In developer tools, verify that requests for `data/city.pmtiles` return HTTP 206. The buildings archive and graph should have no requests. The Performance API exposes `hyd:map` for the rendered center and at least 60% of the requested tiles, and `hyd:complete` for MapLibre's initial load event. The opening fade takes up to 150 ms. Test frame pacing and long tasks on hardware-accelerated devices. A software WebGL session cannot certify the laptop or phone budgets.
+
+### Code layout
+
+| Location | Responsibility |
+| --- | --- |
+| `src/main.ts`, `src/core/` | Startup, progress, WebGL recovery, PMTiles protocol, constrained camera, lazy loading |
+| `src/config.mjs` | Shared bounds, palette, class widths, zoom ranges, camera and performance budgets |
+| `src/layers/` | Native MapLibre paint rules, label placement, grid, water and park textures |
+| `src/ui/` | Vanilla CSS, shell, input, accessibility and camera readouts |
+| `src/shaders/` | Build-time packaging and runtime loading of the pinned MapLibre GLSL sources |
+| `src/workers/` | Archive reads and decompression with transferable buffers and cancellation |
+| `src/data/`, `src/utils/` | Reproducible data processing and verification |
+| `scripts/budget.mjs`, `test/` | Bundle accounting and tests |
+
+MapLibre is pinned to 5.24.2. Vite consumes the source modules for tree shaking and emits their existing GLSL strings as a single static JSON asset. The Vite plugin checks the generated shader format. When upgrading MapLibre, recheck the source layout, shader format, class-field transform and matching CSP worker in both dev and production. Phase 2 uses the stock MapLibre renderer.
+
+## Verify the data snapshot
+
+Phase 1 supplies static vector tiles and a motor-vehicle graph for **78.20° E, 17.20° N to 78.70° E, 17.60° N**. The clean build assembles the verified snapshot into `dist/data/`. It checks byte counts and SHA-256 digests before replacing the assembled data. It needs no GIS tools or source download. Git stores snapshot parts of at most 48 MiB.
+
+`npm run data:verify` decompresses the PMTiles v3 directories, walks every tile entry, checks gzip and MVT structure, verifies layer names, IDs, permitted keys, road and building zoom rules, positive heights, provenance, tile byte limits and the graph's bounds, indices, lengths, speeds and directions. It compares the results and SHA-256 digests with `metadata.json`. Use `npm test` for the fast unit tests alone.
 
 ## Snapshot sizes and coverage
 
@@ -69,7 +105,7 @@ npm run data:verify
 ```
 
 - **`data:fetch`** downloads the dated [India PBF from Geofabrik](https://download.geofabrik.de/asia/india/india-261201.osm.pbf) and [Overture 2026-12-16.0 STAC index](https://stac.overturemaps.org/2026-12-16.0/collections.parquet). DuckDB selects the building partitions whose extents intersect Hyderabad. Node retrieves the selected public GeoParquet file over HTTPS. DuckDB filters row groups, repairs invalid polygons, intersects boundary footprints with the box and writes `work/hyderabad.parquet`. Input files are pinned in `src/config.mjs`. Downloads resume via HTTP ranges and cached files are rechecked.
-- **`data:generate`** requires the fetched inputs. It runs osmium's smart extract with complete ways and multipolygons, then exports filtered GeoJSON sequences. Node assigns zoom priorities and builds the graph before simplification. DuckDB computes point-on-surface positions for area POIs and joins the building sources. Tippecanoe produces both archives, including the final bbox clip of complete OSM ways. The verifier runs before `data/snapshot/` is replaced. Commit changes to that directory together with any configuration updates.
+- **`data:generate`** requires the fetched inputs. It runs osmium's smart extract with complete ways and multipolygons, then exports filtered GeoJSON sequences. Node assigns zoom priorities and builds the graph before simplification. DuckDB computes point-on-surface positions for area POIs and joins the building sources. Tippecanoe produces both archives, including the final bbox clip of complete OSM ways. The verifier runs before `data/snapshot/` is replaced. The final step regenerates `data/areas.geojson` from the original OSM polygons. Single interior anchors prevent duplicate lake and park labels at tile edges. Commit this file and the snapshot directory with configuration changes.
 - **`data:refresh`** runs fetch, generation and build in order. It reuses the pinned cache. Changing the snapshot date is an explicit configuration change. Retain raw inputs for archival work because providers rotate old releases. Tool versions, input dates and checksums matter. Parallel geometry processing or a different tool version may change byte ordering.
 - **`build`** assembles and validates deployable files from the committed parts. **`data:verify`** performs the full structural checks on those assembled files.
 
@@ -131,7 +167,7 @@ Each edge connects consecutive unsimplified way nodes. Shared OSM IDs create jun
 
 ## Static hosting
 
-Upload the four files from `dist/data/` to a static origin or object store under a common versioned prefix. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
+Upload the whole `dist/` directory to a static origin. Keep `index.html`, the `assets/` and `data/` directories, and the license files together. Serve JavaScript and worker files with a JavaScript MIME type. Enable gzip or Brotli for JavaScript, CSS, JSON and GeoJSON. If hosting the data separately, keep all four data files under a common versioned prefix and update the archive URL in `src/main.ts`. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
 
 Replace the example origin with the deployment directory.
 
