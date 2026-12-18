@@ -6,6 +6,8 @@ uniform mat4 projectionMatrix;
 uniform vec2 viewport;
 uniform vec4 widths[CLASS_COUNT]; // rgb and half-width in CSS pixels
 uniform vec4 deck; // vertical exaggeration, casing, rim, rim light
+uniform vec2 visible;
+uniform float platformWidth;
 uniform float zoom, feather, expand, metresPerPixel, depthBias;
 out vec2 world;
 out float arc;
@@ -15,6 +17,9 @@ void main() {
   world = position.xy;
   arc = info.x;
   paint = widths[int(info.y)];
+#ifdef PLATFORM
+  paint.a = max(paint.a+deck.y,.5*platformWidth/metresPerPixel);
+#endif
   vec3 point = position;
   point.z *= deck.x;
 #ifdef SHADOW
@@ -39,5 +44,6 @@ void main() {
   // Prevent coplanar overlays from flickering against their parent deck.
   clip.z -= depthBias*clip.w;
 #endif
-  gl_Position = zoom < info.z ? vec4(2.,2.,2.,1.) : clip;
+  float enabled = info.y < float(RAIL_CLASS) ? visible.x : visible.y;
+  gl_Position = zoom < info.z || enabled<.5 ? vec4(2.,2.,2.,1.) : clip;
 }

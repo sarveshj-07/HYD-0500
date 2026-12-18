@@ -1,6 +1,8 @@
 import type {ExpressionSpecification as Expr, LayerSpecification, StyleSpecification} from 'maplibre-gl'
+import {markers,roadNames} from './labels'
+import sites from '../../data/sites.geojson?url'
 import areaPoints from '../../data/areas.geojson?url'
-import {palette as p, style as s, visual} from '../config.mjs'
+import {palette as p, style as s, visual, detail} from '../config.mjs'
 
 const lineLayout = {'line-cap':'round','line-join':'round'} as const
 const geometry = ['geometry-type'] satisfies Expr
@@ -38,7 +40,8 @@ function railLayers():LayerSpecification[] {
   const rail = {source,'source-layer':'rail'} as const
   const track = {...rail,type:'line',layout:lineLayout} as const
   const metro:Expr = ['in',['get','railway'],['literal',[...visual.metro]]]
-  const station:Expr = ['all',points,['!=',['get','railway'],'subway_entrance']]
+  const dot:Expr=['step',['zoom'],1,detail.names.metroIcon,['case',['==',['get','metro'],true],0,1],detail.names.railIcon,0]
+  const station:Expr = ['all',points,['in',['get','railway'],['literal',['station','halt','tram_stop']]]]
   return [
     {...track,id:'rail-casing',filter:lines,paint:{
       'line-width':width(s.metro.map(v=>v+s.casing)),'line-color':p.ground
@@ -48,7 +51,7 @@ function railLayers():LayerSpecification[] {
     }},
     {...track,id:'metro',filter:['all',lines,metro],paint:{'line-color':p.rail,'line-width':width(s.metro)}},
     {...rail,id:'stations',type:'circle',filter:station,minzoom:s.stationZoom,paint:{
-      'circle-color':p.ground,'circle-radius':width(s.stations),'circle-stroke-color':p.railLight,
+      'circle-opacity':dot,'circle-stroke-opacity':dot,'circle-color':p.ground,'circle-radius':width(s.stations),'circle-stroke-color':p.railLight,
       'circle-stroke-width':s.stationStroke
     }}
   ]
@@ -58,14 +61,12 @@ function labels():LayerSpecification[] {
   const {labels:l}=s
   const paint={'text-color':p.text,'text-halo-color':p.ground,'text-halo-width':l.halo}
   const rank:Expr=['get','rank']
-  const named:Expr=['has','name']
+  const [poi,sites,stations]=markers()
   const bold=['Arial Bold','Arial','sans-serif']
   const lake:Expr=['get','lake']
   return [
-    {id:'road-names',type:'symbol',source,'source-layer':'roads',minzoom:l.roads,
-      filter:['all',named,['in',['get','highway'],['literal',['primary','secondary','trunk','motorway']]]],
-      layout:{'text-field':['get','name'],'symbol-placement':'line','text-font':bold,
-        'text-size':l.small,'text-padding':l.gap},paint},
+    poi!,roadNames(),
+    sites!,
     {id:'areas',type:'symbol',source,'source-layer':'places',
       layout:{'text-field':['upcase',['get','name']],'text-font':bold,'text-letter-spacing':l.spacing,
         'text-size':['case',['<=',rank,1],l.city,['<=',rank,2],l.suburb,l.small],
@@ -73,6 +74,7 @@ function labels():LayerSpecification[] {
         'text-optional':false},
       paint:{...paint,'text-color':['case',['<=',rank,2],p.text,p.quiet]},
       filter:['any',['<=',rank,2],['>=',['zoom'],l.neighbourhood]]},
+    stations!,
     {id:'area-labels',type:'symbol',source:'anchors',minzoom:l.waterZoom,
       layout:{'icon-image':['case',lake,'waves','trees'],'icon-offset':[0,-12],'text-field':['upcase',['match',['get','name'],'Kasu Brahmananda Reddy National Park','KBR National Park',['get','name']]],
         'text-font':bold,'text-letter-spacing':l.waterTracking,'text-size':l.water,
@@ -84,7 +86,7 @@ function labels():LayerSpecification[] {
 export function baseStyle(url:string):StyleSpecification {
   return {
     version:8,transition:{duration:0,delay:0},
-    sources:{anchors:{type:'geojson',data:areaPoints},[source]:{type:'vector',url:'pmtiles://'+url}},
+    sources:{sites:{type:'geojson',data:sites},anchors:{type:'geojson',data:areaPoints},[source]:{type:'vector',url:'pmtiles://'+url}},
     layers:[
       {id:'ground',type:'background',paint:{'background-color':p.ground}},
       {id:'parks',type:'fill',source,'source-layer':'landuse',filter:['==',['get','park'],true],

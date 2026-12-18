@@ -7,6 +7,8 @@ uniform vec4 bounds;
 uniform vec4 deck;
 uniform vec4 pulse; // spatial period, duty cycle, speed, strength
 uniform vec4 halo; // selection width, glow radius, opacity, decay
+uniform vec3 platformEdge, platformTicks;
+uniform vec4 trackStyle;
 uniform vec3 asphalt, magenta;
 uniform float feather, seconds, expand, intensity;
 out vec4 pixel;
@@ -16,7 +18,16 @@ float stroke(float d) {
 void main() {
   if(any(lessThan(world,bounds.xy)) || any(greaterThan(world,bounds.zw))) discard;
   float d = abs(across)-paint.a;
-#ifdef HIGHLIGHT
+#ifdef PLATFORM
+  // Schematic rail pair, cross ties and an illuminated edge at both ends.
+  float distanceToTrack = abs(abs(across)-paint.a*trackStyle.y);
+  float tracks = stroke(distanceToTrack-paint.a*trackStyle.z);
+  float ties = step(fract(arc/platformTicks.x),platformTicks.y);
+  float interior = trackStyle.x+ties*platformTicks.z*stroke(abs(across)-paint.a*trackStyle.y);
+  vec3 center = mix(mix(asphalt,paint.rgb,interior),paint.rgb,tracks);
+  float inset = stroke(d+deck.y)*step(abs(arc),trackStyle.w);
+  pixel = vec4(mix(platformEdge,center,inset),stroke(d));
+#elif defined(HIGHLIGHT)
   // A bounded falloff prevents an always-on bloom pass across the whole map.
   float edge = d-halo.x;
   float r = max(0.,edge)/halo.y;

@@ -1,13 +1,27 @@
 // Narrow surface used by HYD, pinned to Three r187. Three ships JavaScript, so
 // keep this contract local without bringing in a separate type package.
 declare module 'three' {
-  export const DoubleSide:number, GLSL3:string
+  export class Vector2 {
+    constructor(x:number,y:number)
+    x:number
+    y:number
+    clone():Vector2
+    lerp(other:Vector2,t:number):Vector2
+  }
+  export const ShapeUtils:{area(ring:Vector2[]):number,triangulateShape(ring:Vector2[],holes:Vector2[][]):number[][]}
+  export const BackSide:number, DoubleSide:number, GLSL3:string
   export class Matrix4 {
     elements:number[]
     fromArray(data:ArrayLike<number>):this
     makeScale(x:number,y:number,z:number):this
     setPosition(x:number,y:number,z:number):this
     multiply(other:Matrix4):this
+  }
+  export class Vector3 {set(x:number,y:number,z:number):this}
+  export class Box3 {min:Vector3;max:Vector3}
+  export class Frustum {
+    setFromProjectionMatrix(matrix:Matrix4):this
+    intersectsBox(bounds:Box3):boolean
   }
   export class Camera {projectionMatrix:Matrix4}
   export class BufferAttribute {constructor(array:Float32Array|Uint32Array,size:number)

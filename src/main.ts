@@ -58,7 +58,7 @@ async function start() {
   if (!window.WebGL2RenderingContext) return fail(unsupported)
   report(15,'Loading map engine')
   const engine=loadMap()
-  archive.warm(homeCenter(),viewport.clientWidth,viewport.clientHeight)
+  if(new URLSearchParams(location.search).get('profile')!=='hitec') archive.warm(homeCenter(),viewport.clientWidth,viewport.clientHeight)
   const {openMap}=await engine
   if (failed) return
   report(40,'Opening city archive')

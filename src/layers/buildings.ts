@@ -1,0 +1,160 @@
+import type {Map as CityMap} from 'maplibre-gl'
+import {Box3,BufferAttribute,BufferGeometry,BackSide,Frustum,GLSL3,InterleavedBuffer,
+  InterleavedBufferAttribute,Mesh,RawShaderMaterial,type Camera,type WebGLRenderer} from 'three'
+import {building,detail,palette,zoom} from '../config.mjs'
+import {metresPerWorld,origin,project} from '../utils/space.mjs'
+import type {Request,Result} from '../workers/buildings'
+import type {Tile,Payload} from '../workers/footprints'
+import vertexShader from '../shaders/visual/building.vert?raw'
+import fragmentShader from '../shaders/visual/building.frag?raw'
+import {fade,rgb,uniform} from './shader'
+
+const cfg=detail.blocks
+type Job={key:string,tile:Tile,distance:number}
+type Cached={mesh?:Mesh,bytes:number,triangles:number,footprints:number,maxHeight:number}
+export type Metrics={tiles:number,footprints:number,triangles:number,drawCalls:number,waiting:number,lod:string}
+export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
+  const u={
+    low:uniform(rgb(palette.blockLow)),middle:uniform(rgb(palette.blockMid)),high:uniform(rgb(palette.blockHigh)),
+    stops:uniform([...cfg.ramp]),windowColor:uniform(rgb(palette.window)),seed:uniform([...cfg.seed]),
+    shade:uniform([cfg.wallAmbient,cfg.wallLight,cfg.baseShade,cfg.roofGain]),
+    style:uniform([1,1,cfg.trimWidth,cfg.trimGain]),glass:uniform([cfg.lightGain,cfg.litFraction,cfg.softness,0]),
+    finish:uniform([cfg.trimPixels,cfg.roofVariation]),
+    margin:uniform([...cfg.margin]),moduleSize:uniform([cfg.pane,building.floorMetres]),distanceFade:uniform([...cfg.windowFade])
+  }
+  const material=new RawShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines:{},
+    // The south-positive Mercator Y axis flips MVT triangle winding.
+    side:BackSide,glslVersion:GLSL3,depthTest:true,depthWrite:true,transparent:false,forceSinglePass:true})
+  const cache=new Map<string,Cached>(),wanted=new Set<string>(),inFlight=new Set<string>()
+  const frustum=new Frustum(),box=new Box3()
+  const stats:Metrics={tiles:0,footprints:0,triangles:0,drawCalls:0,waiting:0,lod:'Off'}
+  let worker:Worker|undefined,bytes=0,jobs:Job[]=[],dirty=true,broken=false
+  const send=(request:Request)=>worker!.postMessage(request)
+  const changed=()=>{dirty=true}
+  map.on('move',changed)
+  function cacheEntry({vertices,indices,footprints,maxHeight}:Payload) {
+    const entry:Cached={triangles:indices.length/3,footprints,maxHeight,bytes:vertices.byteLength+indices.byteLength}
+    if(indices.length) {
+      const array=new InterleavedBuffer(vertices,7)
+      const geometry=new BufferGeometry().setIndex(new BufferAttribute(indices,1))
+        .setAttribute('position',new InterleavedBufferAttribute(array,3,0))
+        .setAttribute('facade',new InterleavedBufferAttribute(array,4,3))
+      entry.mesh=new Mesh(geometry,material)
+      // Visibility is computed against the actual tile bounds before scheduling.
+      entry.mesh.frustumCulled=false
+    }
+    return entry
+  }
+  function prune() {
+    for(const [key,tile] of cache) {
+      if(cache.size<=cfg.cacheTiles && bytes<=cfg.cacheBytes) break
+      if(wanted.has(key)) continue
+      cache.delete(key)
+      bytes-=tile.bytes
+      tile.mesh?.geometry.dispose()
+    }
+  }
+  function fail(error:unknown) {
+    console.error('Building tiles unavailable',error)
+    broken=true
+    worker?.terminate()
+    worker=undefined
+    inFlight.clear()
+    failed()
+    map.triggerRepaint()
+  }
+  function receive({data}:MessageEvent<Result>) {
+    inFlight.delete(data.key)
+    if('error' in data) {fail(data.error);return}
+    if(wanted.has(data.key) && !cache.has(data.key)) {
+      const tile=cacheEntry(data.payload)
+      cache.set(data.key,tile)
+      dirty=true
+      bytes+=tile.bytes
+      prune()
+      map.triggerRepaint()
+    }
+    pump()
+  }
+  function pump() {
+    if(broken || !jobs.length) return
+    if(!worker) {
+      worker=new Worker(new URL('../workers/buildings.ts',import.meta.url),{type:'module',name:'hyd-buildings'})
+      worker.onmessage=receive
+      worker.onerror=e=>fail(e.message)
+      send({init:new URL(cfg.archive,document.baseURI).href})
+    }
+    while(jobs.length && inFlight.size<cfg.concurrent) {
+      const {key,tile}=jobs.pop()!
+      inFlight.add(key)
+      send({key,tile})
+    }
+  }
+  function cover(z:number,active:boolean) {
+    wanted.clear()
+    jobs=[]
+    if(active) {
+      frustum.setFromProjectionMatrix(camera.projectionMatrix)
+      const view=map.getBounds(),n=2**z,span=metresPerWorld/n
+      const [west,north]=project(view.getNorthWest().toArray())
+      const [east,south]=project(view.getSouthEast().toArray())
+      const [cx,cy]=project(map.getCenter().toArray())
+      const pad=cfg.maxHeight*Math.tan(map.getPitch()*Math.PI/180)
+      // Invert the local-metre transform to find the conservative XYZ cover.
+      // Test the entire vertical prism to retain towers with offscreen bases.
+      const x0=Math.floor((west-pad)/span+origin[0]!*n),x1=Math.floor((east+pad)/span+origin[0]!*n)
+      const y0=Math.floor((north-pad)/span+origin[1]!*n),y1=Math.floor((south+pad)/span+origin[1]!*n)
+      for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) {
+        const key=z+'/'+x+'/'+y,entry=cache.get(key)
+        const left=(x-origin[0]!*n)*span,top=(y-origin[1]!*n)*span
+        box.min.set(left,top,0)
+        box.max.set(left+span,top+span,entry?.maxHeight??cfg.maxHeight)
+        if(!frustum.intersectsBox(box)) continue
+        wanted.add(key)
+        if(entry) {cache.delete(key);cache.set(key,entry)}
+        else if(!inFlight.has(key)) jobs.push({key,tile:{x,y,z},distance:(left+span/2-cx)**2+(top+span/2-cy)**2})
+      }
+      jobs.sort((a,b)=>b.distance-a.distance)
+    }
+    for(const key of inFlight) if(!wanted.has(key)) {
+      send({cancel:key})
+      inFlight.delete(key)
+    }
+    prune()
+    pump()
+  }
+  let wasActive=false
+  function draw(renderer:WebGLRenderer,enabled:boolean,night:boolean) {
+    const level=map.getZoom(),z=Math.min(zoom.max,Math.floor(level))
+    const active=enabled && !broken && z>=zoom.building
+    if(dirty || active!==wasActive) {
+      cover(z,active)
+      wasActive=active
+      dirty=false
+    }
+    stats.lod=active?(z>=cfg.near?'Footprints':'Boxes'):'Off'
+    stats.tiles=stats.drawCalls=stats.triangles=stats.footprints=stats.waiting=0
+    if(!active) return
+    const [lo,hi]=cfg.districtGain
+    u.style.value[0]=lo+(hi-lo)*fade(cfg.districtZoom,level)
+    u.style.value[1]=night?cfg.nightGain:1
+    u.glass.value[3]=night?fade(cfg.windowZoom,level):0
+    for(const key of wanted) {
+      const tile=cache.get(key)
+      if(!tile) {stats.waiting++;continue}
+      stats.tiles++
+      if(!tile.mesh) continue
+      renderer.render(tile.mesh,camera)
+      stats.drawCalls++
+      stats.footprints+=tile.footprints
+      stats.triangles+=tile.triangles
+    }
+  }
+  return {draw,stats,dispose() {
+    map.off('move',changed)
+    worker?.terminate()
+    for(const entry of cache.values()) entry.mesh?.geometry.dispose()
+    cache.clear()
+    material.dispose()
+  }}
+}

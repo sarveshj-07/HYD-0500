@@ -1,9 +1,11 @@
 import {Map as MapLibreMap, MercatorCoordinate, addProtocol, removeProtocol, setWorkerUrl, setWorkerCount} from 'maplibre-gl'
 import {loadVisuals,loadMesh} from './lazy'
+import {setupDetails} from '../ui/details'
 import {setupMode} from '../ui/mode'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url'
 import type {archiveProtocol} from './archive'
-import {bbox, camera, performanceBudget as budget, zoom} from '../config.mjs'
+import {bbox, camera, detail, performanceBudget as budget, zoom} from '../config.mjs'
+import {addAtlas} from '../layers/atlas'
 import {addPatterns} from '../layers/patterns'
 import {baseStyle} from '../layers/base'
 import {element,setupNavigation,homeCenter} from '../ui/shell'
@@ -13,15 +15,17 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   addProtocol('pmtiles',protocol.tile)
   setWorkerCount(budget.tileWorkers)
   setWorkerUrl(workerUrl)
+  const bench=new URLSearchParams(location.search).get('profile')==='hitec'?detail.benchmark:null
   const map=new MapLibreMap({
     container:element('map'),style:baseStyle(protocol.url),canvasContextAttributes:{contextType:"webgl2"},maxBounds:bbox,
-    center:homeCenter(),zoom:camera.zoom,pitch:camera.pitch,bearing:camera.bearing,
+    center:bench?[...bench.center]:homeCenter(),zoom:bench?.zoom??camera.zoom,
+    pitch:bench?.pitch??camera.pitch,bearing:bench?.bearing??camera.bearing,
     maxZoom:camera.maxZoom,minZoom:zoom.min,maxPitch:camera.maxPitch,bearingSnap:camera.northSnap,
     dragRotate:true,pitchWithRotate:true,touchPitch:true,touchZoomRotate:true,keyboard:true,
     attributionControl:false,renderWorldCopies:false,fadeDuration:0,
     pixelRatio:Math.min(window.devicePixelRatio,budget.pixelRatio),maxTileCacheSize:budget.tileCache
   })
-  map.once('style.load',()=>addPatterns(map))
+  map.once('style.load',()=>{addPatterns(map);addAtlas(map)})
   const canvas=map.getCanvas()
   canvas.setAttribute('aria-label','Hyderabad map. Use arrow keys to pan and Shift with arrow keys to rotate or tilt.')
   canvas.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight Home')
@@ -31,11 +35,13 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   const requested=new Set<string>()
   const received=new Set<string>()
   const mode=setupMode()
+  let details:ReturnType<typeof setupDetails>|undefined
   const loading=new AbortController()
   let closeVisuals:(()=>void)|undefined
   const dispose=()=>{
     loading.abort()
     mode.dispose()
+    details?.dispose()
     closeVisuals?.()
     map.remove()
     removeProtocol('pmtiles')
@@ -65,6 +71,7 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     map.off('render',onFrame)
     progress(100,'Map ready')
     setupNavigation(map)
+    details=setupDetails(map)
     performance.mark('hyd:map')
   }
   // Release input only on an actual rendered frame with the center and most of
@@ -79,11 +86,12 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     performance.mark('hyd:complete')
     const {signal}=loading
     Promise.all([loadVisuals(),loadMesh(signal)]).then(([module,bytes])=>{
-      if(!signal.aborted) closeVisuals=module.install(map,mode,bytes)
+      if(!signal.aborted) closeVisuals=module.install(map,mode,details!,bytes)
     }).catch(error=>{
       if(signal.aborted) return
       console.error(error)
       mode.dispose()
+      details?.failure()
       const controls=document.querySelector<HTMLElement>('.modes')!
       controls.textContent='Visual effects unavailable'
       controls.setAttribute('role','status')

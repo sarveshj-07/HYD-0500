@@ -24,6 +24,10 @@ let workers=0
 for(const [key,item] of Object.entries(manifest)) {
   if(item.isWorker || key.endsWith('/maplibre-gl-csp-worker.js')) {
     const bytes=size(item.file)
+    if(item.src==='src/workers/buildings.ts') {
+      console.log('Deferred geometry worker:',item.file,bytes,'B gzip')
+      continue
+    }
     workers+=bytes
     console.log('Separate worker:',item.file,bytes,'B gzip')
   }

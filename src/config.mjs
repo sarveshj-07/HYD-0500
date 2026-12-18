@@ -73,6 +73,7 @@ export const credit = {
 // Browser settings share the data pipeline's bounding box, archive zoom limits and road classes.
 // CSS receives the palette before the first paint. Layer paint and GLSL use the same values.
 export const palette = {
+  blockLow:'#1c394e', blockMid:'#3a6984', blockHigh:'#6599ac', window:'#9adbea', poi:'#a1c6dc',
   ground:'#07131e', bar:'#060e18', surface:'#091622', edge:'#293d4b',
   text:'#f3f8fc', quiet:'#a1b5c5', cyan:'#41e3fa', selected:'#ff58c3',
   arterial:'#6cf4ff', primary:'#28d3f7', secondary:'#139fc7',
@@ -128,4 +129,40 @@ export const visual = /** @type {const} */ ({
     band:0.23, flash:0.15, rate:19, seed:[12.9898,78.233,43758.55], cutoff:0.74},
   cull:{maxTriangles:32, marginMetres:180, padding:0.1},
   profile:{samples:240, pending:64, warmup:6}
+})
+
+// Detail controls. The same local coordinate frame is used for the OSM transport
+// mesh and the building tile worker. Height and floor spacing are in metres.
+export const detail = /** @type {const} */ ({
+  blocks:{
+    archive:'data/buildings.pmtiles', concurrent:3, cacheTiles:80, cacheBytes:80*1024*1024,
+    maxHeight:220, near:16, boxArea:[1800,480,110,0], tall:30, minHeight:0.4,
+    // Display colors interpolate at these height stops. Source heights stay unscaled.
+    ramp:[4,25,90], districtZoom:[13,15.5], districtGain:[0.64,1],
+    sun:[-0.6,-0.8], wallAmbient:0.56, wallLight:0.36, baseShade:0.66,
+    roofGain:1.02, nightGain:0.88, trimWidth:0.39, trimGain:0.32, trimPixels:0.9, roofVariation:0.13,
+    nightStart:18.5, nightEnd:6, clockInterval:60000,
+    windowZoom:[15.6,17], pane:2.9, margin:[0.19,0.25], softness:0.07,
+    litFraction:0.41, lightGain:0.71, seed:[12.9898,78.233,43758.55],
+    windowFade:[0.4,1.2], maxSeed:4096
+  },
+  names:{
+    arterial:13.6, primary:14.3, secondary:15, tertiary:15.5, local:16.4, spacing:370,
+    roads:13, landmark:14, station:14, poi:13, halo:1.7, tracking:0.025, padding:5,
+    maxWidth:13, maxChars:38, maxAngle:25, gap:1.15, labelDistance:1.35,
+    metroIcon:12.5, metroName:13.55, railIcon:14.2, railName:15.3,
+    landmarkZoom:12.6, techZoom:13.5, poiName:15.8, minorName:17.1
+  },
+  categories:[
+    ['school',['university','college','school'],14.5,'Education'],
+    ['temple',['place_of_worship'],15,'Temple'],['bus',['bus_station'],15,'Bus station'],
+    ['landmark',['arts_centre','theatre','cinema','library'],15.5,'Landmark'],
+    ['pharmacy',['clinic','pharmacy','health_post'],16,'Health'],['fuel',['fuel'],16,'Fuel'],
+    ['cafe',['cafe'],16.5,'Café'],['food',['restaurant','fast_food'],17,'Dining']
+  ],
+  sprite:{cell:28,ratio:3,small:0.82,large:1.05,zoom:[14,17]},
+  platform:{minZoom:14.6, halfLength:65, width:17, alignmentRadius:90, duplicateRadius:150, thickness:1.6,
+    base:0.28, track:0.38, lineWidth:0.085, end:2, tickStep:6, tickWidth:0.32, tickGain:0.18},
+  ui:{mobileWidth:760, compactHeight:640, updateMs:250},
+  benchmark:{center:[78.383232,17.448967],zoom:16.55,pitch:55,bearing:-32}
 })

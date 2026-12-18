@@ -1,5 +1,7 @@
 import type {Map as CityMap} from 'maplibre-gl'
-import {visual} from '../config.mjs'
+import type {Metrics} from '../layers/buildings'
+import {drawCounts} from './draws'
+import {visual,detail} from '../config.mjs'
 
 const {samples,pending,warmup}=visual.profile
 
@@ -12,6 +14,8 @@ function stats(list:number[]) {
 // Opt in with ?profile=1. Query once per pass, never wait for the GPU or
 // read back pixels. A clock discontinuity invalidates every outstanding query.
 export function profile(gl:WebGL2RenderingContext,map:CityMap) {
+  const counts=drawCounts(gl,map)
+  let buildings:Metrics|undefined
   const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')
   const info=gl.getExtension('WEBGL_debug_renderer_info')
   const renderer=gl.getParameter(info?.UNMASKED_RENDERER_WEBGL??gl.RENDERER) as string
@@ -28,6 +32,10 @@ export function profile(gl:WebGL2RenderingContext,map:CityMap) {
     values.push(value)
   }
   const api={
+    hitec() {
+      const {center,zoom,pitch,bearing}=detail.benchmark
+      map.jumpTo({center:[...center],zoom,pitch,bearing})
+    },
     position(center:[number,number],zoom:number,pitch:number,bearing:number) {map.jumpTo({center,zoom,pitch,bearing})},
     reset() {
       drain()
@@ -37,13 +45,15 @@ export function profile(gl:WebGL2RenderingContext,map:CityMap) {
     },
     report() {
       const elapsed=frames.reduce((sum,v)=>sum+v,0)
-      return {renderer,timer:Boolean(ext),disjoint,width:gl.drawingBufferWidth,height:gl.drawingBufferHeight,
+      return {renderer,submitted:counts.frame,buildings,timer:Boolean(ext),disjoint,width:gl.drawingBufferWidth,height:gl.drawingBufferHeight,
         fps:elapsed?1000*frames.length/elapsed:null,frame:stats(frames),
         effects:Object.fromEntries([...times].map(([name,list])=>[name,stats(list)]))}
     }
   }
   Object.assign(window,{hydProfile:api})
   return {
+    counts,
+    buildings(values:Metrics) {buildings={...values}},
     frame(now:number,continuous:boolean) {
       if(continuous && last && count++>=warmup) record(frames,now-last)
       last=continuous?now:0
@@ -70,6 +80,6 @@ export function profile(gl:WebGL2RenderingContext,map:CityMap) {
       return true
     },
     end() {gl.endQuery(ext.TIME_ELAPSED_EXT)},
-    dispose() {drain(); Reflect.deleteProperty(window,'hydProfile')}
+    dispose() {counts.dispose();drain(); Reflect.deleteProperty(window,'hydProfile')}
   }
 }

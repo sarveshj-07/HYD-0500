@@ -6,7 +6,7 @@ import {ribbon,type geometry} from './mesh'
 
 type Data=ReturnType<typeof geometry>
 type Hit={id:number,start?:number,length?:number}
-export function highlights(map:CityMap,{vertices,picks}:Data,matrix:Matrix4,widths:Float32Array) {
+export function highlights(map:CityMap,{vertices,picks}:Data,matrix:Matrix4,widths:Float32Array,enabled:()=>boolean) {
   const canvas=map.getCanvas()
   let current:Hit|undefined, pinned=false
   let shape:ReturnType<typeof ribbon>|undefined
@@ -45,6 +45,7 @@ export function highlights(map:CityMap,{vertices,picks}:Data,matrix:Matrix4,widt
     return best
   }
   function pick(point:Point,touch:boolean) {
+    if(!enabled()) return
     const {x,y}=point
     const r=touch?visual.road.touchRadius:visual.road.pickRadius
     const elevated=pickRaised(point,r)
