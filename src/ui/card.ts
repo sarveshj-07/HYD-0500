@@ -1,5 +1,5 @@
 import type {Map as CityMap} from 'maplibre-gl'
-import {style,camera} from '../config.mjs'
+import {style} from '../config.mjs'
 import {featureName,featureType,human,type Feature,type Location,type Origin} from '../core/features'
 import {element,setDrawer} from './shell'
 
@@ -15,30 +15,16 @@ export function mark(map:CityMap,node:HTMLElement,center?:Location) {
 }
 export function setupCard(map:CityMap,clear:()=>void,signal:AbortSignal) {
   const card=element('feature'),metrics=element('metrics'),name=element('feature-name')
-  const pin=element('start-mark'),status=element('origin'),notice=element('notice')
-  const start=element('locate-start')
-  let current:Feature|undefined,origin:Origin|undefined
-  const place=()=>mark(map,pin,origin?.center)
-  map.on('move',place)
-  signal.addEventListener('abort',()=>map.off('move',place))
-  function updateOrigin(mode?:Origin['mode']) {
-    origin=current && mode?{mode,center:current.center,name:featureName(current)}:undefined
-    status.hidden=!origin
-    place()
-    const text=origin?human(origin.mode)+' origin · '+origin.name:'Origin cleared'
-    element('origin-name').textContent=notice.textContent=text
-    start.setAttribute('aria-label','Center on '+text)
-    // A session-only point, shared with future analysis tools via this event.
-    document.dispatchEvent(new CustomEvent('hyd:origin',{detail:origin??null}))
-    if(origin) {setDrawer();start.focus({preventScroll:true})}
-    else map.getCanvas().focus()
+  const notice=element('notice')
+  let current:Feature|undefined
+  function begin(mode:Origin['mode']) {
+    if(!current) return
+    const detail:Origin={mode,center:current.center,name:featureName(current)}
+    setDrawer()
+    document.dispatchEvent(new CustomEvent('hyd:origin',{detail}))
   }
-  start.onclick=()=>{
-    if(origin) map.easeTo({center:origin.center,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:camera.duration})
-  }
-  element('remove-start').onclick=()=>updateOrigin()
-  element('route-from').onclick=()=>updateOrigin('route')
-  element('iso-from').onclick=()=>updateOrigin('isochrone')
+  element('route-from').addEventListener('click',()=>begin('route'),{signal})
+  element('iso-from').addEventListener('click',()=>begin('isochrone'),{signal})
   element('deselect').onclick=()=>{clear();map.getCanvas().focus()}
   function show(hit?:Feature,keyboard=false) {
     current=hit

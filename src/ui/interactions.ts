@@ -1,3 +1,4 @@
+import {setupAnalysis} from './analysis'
 import type {Map as CityMap} from 'maplibre-gl'
 import type {Directory} from '../core/features'
 import {setupCamera} from './camera'
@@ -12,6 +13,7 @@ async function loadDirectory(signal:AbortSignal):Promise<Directory> {
 }
 export function setupInteractions(map:CityMap,signal:AbortSignal) {
   const details=setupDetails(map)
+  setupAnalysis(map,details,signal)
   const camera=setupCamera(map,signal)
   const search=setupSearch(camera.fly,signal)
   signal.addEventListener('abort',details.dispose)

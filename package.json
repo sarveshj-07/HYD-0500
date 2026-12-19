@@ -1,6 +1,6 @@
 {
   "name": "hyd-0500",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,18 +10,20 @@
     "build": "npm test && tsc --noEmit && vite build && node scripts/budget.mjs && node src/data/release.mjs build",
     "test": "node --test test/*.test.mjs",
     "data:fetch": "node --env-file-if-exists=.env src/data/sources.mjs",
-    "data:generate": "node --env-file-if-exists=.env src/data/generate.mjs && node --env-file-if-exists=.env src/data/area-labels.mjs && node src/data/mesh.mjs && node --env-file-if-exists=.env src/data/details.mjs && node src/data/interaction.mjs",
+    "data:generate": "node --env-file-if-exists=.env src/data/generate.mjs && node --env-file-if-exists=.env src/data/area-labels.mjs && node src/data/mesh.mjs && node --env-file-if-exists=.env src/data/details.mjs && node src/data/interaction.mjs && node --env-file-if-exists=.env src/data/analysis.mjs",
     "data:verify": "node src/data/release.mjs verify",
     "data:refresh": "npm run data:fetch && npm run data:generate && npm run build",
     "data:check-host": "node src/data/check-host.mjs",
     "dev": "node src/data/release.mjs build && vite",
     "preview": "vite preview",
     "size": "node scripts/budget.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "benchmark": "node scripts/benchmark.mjs"
   },
   "dependencies": {
     "maplibre-gl": "5.24.2",
     "pmtiles": "4.5.0",
+    "suncalc": "2.1.4",
     "three": "0.187.0"
   },
   "devDependencies": {

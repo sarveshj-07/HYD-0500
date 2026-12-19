@@ -37,6 +37,16 @@ declare module 'three' {
     setIndex(index:BufferAttribute|number[]):this
     dispose():void
   }
+  export class InstancedBufferGeometry extends BufferGeometry {instanceCount:number}
+  export class InstancedInterleavedBuffer extends InterleavedBuffer {}
+  export const RedFormat:number,LinearFilter:number
+  export class DataTexture {
+    constructor(data:Uint8Array,width:number,height:number,format:number)
+    minFilter:number
+    magFilter:number
+    needsUpdate:boolean
+    dispose():void
+  }
   export class FramebufferTexture {
     constructor(width:number,height:number)
     image:{width:number,height:number}

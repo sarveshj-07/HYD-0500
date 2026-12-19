@@ -105,22 +105,23 @@ export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:M
     })
   }
   function click(e:MapMouseEvent) {
+    if(details.scene.capture) return
     const touch=matchMedia('(pointer: coarse)').matches
     select(pick(e.point,touch))
   }
   function hover(e:MapMouseEvent) {
-    if(!map.isMoving() && !e.originalEvent.buttons) inspect(e.point)
+    if(!details.scene.capture && !map.isMoving() && !e.originalEvent.buttons) inspect(e.point)
   }
   function moveCursor(dx=0,dy=0) {
     const w=width(),h=height()
     keyboard={x:Math.max(0,Math.min(w,(keyboard?.x??w/2)+dx)),y:Math.max(0,Math.min(h,(keyboard?.y??h/2)+dy))}
     cross.hidden=false
     position(cross,keyboard.x,keyboard.y)
-    inspect(keyboard,true)
+    if(!details.scene.capture) inspect(keyboard,true)
   }
   function hideCursor() {keyboard=undefined;cross.hidden=true;resetHover()}
   function refresh() {if(keyboard) moveCursor()}
-  canvas.setAttribute('aria-label','Hyderabad map. Arrows pan, Shift and arrows rotate or tilt. W A S D move cursor, Enter inspects. Press ? for help.')
+  canvas.setAttribute('aria-label','Hyderabad map. Arrows pan, Shift and arrows rotate or tilt. W A S D move cursor, Enter inspects or places an analysis point. Press ? for help.')
   canvas.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight Home W A S D Enter')
   canvas.addEventListener('focus',()=>{if(canvas.matches(':focus-visible')) moveCursor()},{signal})
   canvas.addEventListener('pointerdown',hideCursor,{signal})
@@ -128,7 +129,11 @@ export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:M
   canvas.addEventListener('keydown',e=>{
     if(e.ctrlKey || e.altKey || e.metaKey) return
     const key=e.key.toLowerCase(),step=e.shiftKey?cfg.fineStep:cfg.cursorStep
-    if(key==='enter') select(pick(keyboard??{x:width()/2,y:height()/2}),true)
+    if(key==='enter') {
+      const p=keyboard??{x:width()/2,y:height()/2}
+      if(details.scene.capture) details.scene.capture(map.unproject([p.x,p.y]).toArray())
+      else select(pick(p),true)
+    }
     else if(['w','a','s','d'].includes(key)) moveCursor(key==='a'?-step:key==='d'?step:0,key==='w'?-step:key==='s'?step:0)
     else return
     e.preventDefault()
@@ -141,6 +146,7 @@ export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:M
       hideCursor()
     }
   },{signal})
+  document.addEventListener('hyd:tool',()=>{hideCursor();if(selected) select()},{signal})
   element('layers-panel').addEventListener('hyd:layers',()=>{
     resetHover()
     if(selected && !details.active[({road:'roads',building:'blocks',station:'rail',poi:'poi'} as const)[selected.kind]]) select()

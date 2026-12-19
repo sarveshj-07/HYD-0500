@@ -1,4 +1,5 @@
 import type {setupDetails} from '../ui/details'
+import {analysisLayers} from './analysis'
 import {platforms} from './platforms'
 import {buildingTiles} from './buildings'
 import {fade,rgb,uniform} from './shader'
@@ -66,6 +67,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     frame:uniform<FramebufferTexture|null>(null),progress:uniform(1),rate:uniform(t.rate),seed:uniform([...t.seed]),
     scan:uniform([t.stripeHeight,t.scanStep,t.scanDepth,t.band]),glitch:uniform([t.split,t.glitch,t.cutoff,t.flash])
   }
+  const analysis=analysisLayers(details.scene,camera,u.viewport)
   const materials=new Set<RawShaderMaterial>()
   function pass(buffer:BufferGeometry,vertexShader:string,fragmentShader:string,define='',test=false,write=false) {
     const material=new RawShaderMaterial({
@@ -152,7 +154,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     u.visible.value[1]=details.opacity.rail
     if(roads||rail) draw('shadows',shadow,d.shadow,d.shadowAlpha)
     const measure=timer?.start('buildings')
-    blocks.draw(renderer!,details.opacity.blocks,details.night,selection.buildings)
+    blocks.draw(renderer!,details.opacity.blocks,details.night,details.scene.solar,selection.buildings)
     if(measure) timer!.end()
     timer?.buildings(blocks.stats)
     const pillars=fade(d.pierZoom,zoom)
@@ -186,6 +188,10 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     u.frame.value=null
   }
   function finish() {
+    const measure=(details.scene.overlay || details.scene.agents) && timer?.start('analysis')
+    const moving=analysis.draw(renderer!,cinematic,u.seconds.value)
+    if(measure) timer!.end()
+    if(moving && !document.hidden) map.triggerRepaint()
     const elapsed=performance.now()-start
     if(cinematic && elapsed<t.durationMs) {
       renderer!.resetState()
@@ -238,6 +244,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     if(!gl.isContextLost()) for(const id of layers.reverse()) if(map.getLayer(id)) map.removeLayer(id)
     map.off('render',reportMetrics)
     timer?.dispose()
+    analysis.dispose()
     blocks.dispose()
     stations.dispose()
     selection.dispose()

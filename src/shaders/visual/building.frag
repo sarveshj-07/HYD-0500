@@ -1,7 +1,7 @@
 precision highp float;
 in vec2 wall;
 flat in vec3 surface;
-uniform vec3 accent;
+uniform vec3 accent,sunlight;
 uniform float tintStrength, opacity;
 uniform vec3 low, middle, high, stops, windowColor, seed;
 uniform vec4 shade; // ambient, directional, base falloff, roof brightness
@@ -18,7 +18,7 @@ void main() {
   tint = mix(tint*style.x*style.y,accent,tintStrength);
   if(surface.y<0.) {
     float tone = fract(sin(surface.z)*seed.z)-.5;
-    pixel = vec4(tint*(shade.w+finish.y*tone),opacity);
+    pixel = vec4(tint*(shade.w*sunlight.z+finish.y*tone),opacity);
     return;
   }
 

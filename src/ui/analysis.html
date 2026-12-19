@@ -1,0 +1,66 @@
+<div id="tool-row" role="group" aria-label="Analysis tools">
+  <button id="tool-route" aria-expanded="false" aria-controls="analysis-body" aria-keyshortcuts="R" title="Route (R)"><svg class="icon"><use href="#route"/></svg>Route</button>
+  <button id="tool-reach" aria-expanded="false" aria-controls="analysis-body" aria-keyshortcuts="G" title="Travel time isochrones (G)"><svg class="icon"><use href="#rings"/></svg>Reach</button>
+  <button id="tool-query" aria-expanded="false" aria-controls="analysis-body" aria-keyshortcuts="Q" title="Query (Q)"><svg class="icon" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8Z"/></svg>Query</button>
+  <button id="tool-time" aria-expanded="false" aria-controls="analysis-body" aria-keyshortcuts="T" title="Light and simulated traffic (T)"><svg class="icon"><use href="#clock"/></svg>Time</button>
+</div>
+<div id="analysis-body" hidden>
+  <div class="analysis-head">
+    <h2 id="analysis-title"></h2>
+    <button id="collapse-analysis" title="Minimize controls" aria-label="Minimize controls" aria-controls="tool-content" aria-expanded="true"><svg class="icon"><use href="#down"/></svg></button>
+    <button id="close-analysis" title="Close analysis" aria-label="Close analysis"><svg class="icon"><use href="#x"/></svg></button>
+  </div>
+  <div id="tool-content">
+    <div id="travel">
+      <div id="travel-modes" class="segmented" role="group" aria-label="Travel mode">
+        <button data-mode="drive" aria-pressed="true">Drive</button>
+        <button data-mode="walk" aria-pressed="false">Walk</button>
+        <button data-mode="metro" aria-pressed="false">Metro</button>
+      </div>
+      <div id="route-settings">
+        <div id="cost" class="segmented" role="group" aria-label="Route preference">
+          <button id="fastest" aria-pressed="true">Fastest</button>
+          <button id="shortest" aria-pressed="false">Shortest</button>
+        </div>
+        <div id="endpoints"></div>
+        <div class="analysis-actions">
+          <button id="via">+ Add stop</button>
+          <button id="reverse">Reverse</button>
+          <button id="reset-route">Reset</button>
+        </div>
+      </div>
+      <div id="reach-settings">
+        <div class="bands" id="bands" aria-label="Reachable time bands"></div>
+        <p id="metro-note" hidden></p>
+      </div>
+      <p id="network-status" role="status" hidden>Loading street network…</p>
+      <p id="travel-help"></p>
+      <button id="use-center">Use map center</button>
+    </div>
+    <div id="query-settings">
+      <label>Find<select id="query-kind"><option value="near">Nearby places</option><option value="lanes">Roads by lanes</option><option value="bridge">Road bridges</option></select></label>
+      <div id="near-options">
+        <label>Category<select id="category"></select></label>
+        <label>Within<select id="radius"></select></label>
+        <label>Of<select id="near"></select></label>
+      </div>
+      <label id="lane-options">At least<select id="lanes"></select></label>
+      <p id="query-help"></p>
+      <button id="run-query">Run query</button>
+    </div>
+    <div id="time-settings">
+      <div class="solar-row"><output id="time-value" for="sun-time"></output><button id="live-clock">Use current time</button></div>
+      <input id="sun-time" aria-label="Time of day in Hyderabad" type="range" min="0">
+      <div class="time-ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      <dl class="solar-data"><div><dt>Sun altitude</dt><dd id="sun-alt"></dd></div><div><dt>Azimuth</dt><dd id="sun-az"></dd></div></dl>
+      <label class="layer-option">Simulated traffic<input id="traffic-on" type="checkbox" role="switch"></label>
+      <div class="density"><i id="traffic-bar"></i></div>
+      <p id="traffic-caption"></p>
+      <div id="simulation-controls" hidden>
+        <p id="agent-count" role="status"></p>
+        <button id="play-traffic">Pause simulation</button>
+      </div>
+    </div>
+  </div>
+  <div id="analysis-summary" hidden><div><strong id="analysis-result" role="status"></strong><span id="analysis-timing"></span></div><button id="fit-result">Fit</button></div>
+</div>

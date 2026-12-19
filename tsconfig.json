@@ -8,6 +8,7 @@
     "types": ["vite/client"],
     "strict": true,
     "allowJs": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,

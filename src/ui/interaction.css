@@ -1,8 +1,8 @@
 .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#finder,#views,#origin {position:absolute;left:50%;transform:translateX(-50%)}
+#finder,#views {position:absolute;left:50%;transform:translateX(-50%)}
 #finder {top:var(--gutter);width:min(398px,100vw - 374px);z-index:2}
-.search-bar,#views,#results,#origin {border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow);border:1px solid var(--outline)}
-.search-bar,#views,#origin,#presets,.opacity,.card-head,#choices li {display:flex;align-items:center}
+.search-bar,#views,#results {border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow);border:1px solid var(--outline)}
+.search-bar,#views,#presets,.opacity,.card-head,#choices li {display:flex;align-items:center}
 .search-bar {height:var(--control);padding-left:14px;gap:10px}
 .search-bar>.icon,#choices .icon,#bookmarks,.actions .icon,#views .icon {color:var(--cyan)}
 .search-bar:focus-within {border-color:var(--cyan)}
@@ -15,7 +15,7 @@
 #bookmarks[aria-expanded=true] .icon {fill:color-mix(in srgb,var(--cyan) 40%,transparent)}
 #clear-query {height:100%;width:28px}
 #clear-query .icon {width:16px}
-.search-bar button:focus-visible,#origin button:focus-visible {outline-offset:-3px}
+.search-bar button:focus-visible {outline-offset:-3px}
 #results {margin-top:9px;padding:8px}
 #result-title,#kind {font:600 12px var(--mono);letter-spacing:.09em;text-transform:uppercase}
 #result-title {color:var(--quiet);padding:8px 9px}
@@ -54,16 +54,8 @@
 #attributes dd {overflow-wrap:anywhere;text-align:right}
 .actions {display:grid;gap:7px;margin:14px 0}
 .actions button {border-radius:6px;border:1px solid var(--outline);gap:10px;height:42px;justify-content:start;padding:0 13px;font-size:13px;font-weight:600}
-#origin {max-width:min(390px,100vw - 175px);bottom:calc(var(--gutter) + 58px)}
-#origin button {height:40px}
-#locate-start {min-width:0;gap:9px;padding-left:13px}
-#origin-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-#locate-start .icon {color:var(--selected);width:17px}
-#remove-start {width:40px;flex:none;color:var(--quiet)}
-#remove-start .icon {width:16px}
 #tip,.map-marker,#crosshair {pointer-events:none;position:absolute;left:0;top:0}
 .map-marker {width:36px;height:36px;margin:-18px;border-radius:50%;border:2px solid var(--selected);box-shadow:0 0 0 2px var(--bar),inset 0 0 0 1px var(--bar)}
-#start-mark {width:16px;height:16px;margin:-8px;border:3px solid var(--bar);background:var(--selected);box-shadow:0 0 0 2px var(--selected)}
 #crosshair {margin:-14px;filter:drop-shadow(0 1px 2px var(--bar));color:var(--selected)}
 #crosshair .icon {width:28px;height:28px}
 #tip {padding:6px 10px;background:var(--bar);border:1px solid var(--selected);box-shadow:var(--shadow);border-radius:6px;translate:16px calc(-100% - 16px);font-size:13px;max-width:min(280px,42vw);overflow-wrap:anywhere}
@@ -76,7 +68,6 @@
 @media(max-width:990px) {
   #views button {padding:0 10px}
   #views button:not([aria-pressed=true]) span {display:none}
-  #origin {max-width:calc(100vw - 310px)}
 }
 @media(max-width:760px) {
   #finder {width:calc(100vw - 2 * var(--gutter) - 108px)}
@@ -90,13 +81,10 @@
   #views button {min-width:40px;height:38px}
   #views button span {display:none}
   .right:has(.panel:not([hidden]))~.navigation {display:none}
-  .drawer:has(.panel:not([hidden]))~#origin {display:none}
 }
 @media(max-width:625px) and (min-height:511px) {
   .scale {bottom:calc(var(--gutter) + 56px)}
   .legend {bottom:calc(var(--gutter) + 99px)}
-  #origin {bottom:calc(var(--gutter) + 52px);max-width:calc(100vw - 160px)}
-  #origin:not([hidden])~.scale {display:none}
   #views button {min-width:44px;height:40px}
   #finder:has(#results:not([hidden]))~.legend {display:none}
 }
@@ -116,19 +104,16 @@
   #views {bottom:10px}
   #views button span {display:none}
   .drawer:has(.panel:not([hidden])) {z-index:3}
-  #origin {bottom:66px}
 }
 @media(max-height:510px) and (max-width:796px) {
   #views {left:var(--gutter);transform:none}
   .scale {display:none}
   .legend {left:var(--gutter);bottom:64px}
-  #origin {max-width:45vw}
 }
 @media(max-height:510px) and (max-width:473px) {
   .navigation {bottom:66px}
   .legend {bottom:120px}
   #views {left:50%;transform:translateX(-50%)}
-  #origin {bottom:126px}
 }
 @media(min-width:761px) and (max-height:870px) {
   .right:has(.panel:not([hidden]))~.navigation {right:calc(var(--gutter) + 312px)}
@@ -142,5 +127,4 @@
 }
 @media(max-width:760px) {
   .drawer:has(.panel:not([hidden]))~.scale {display:none}
-  #origin-name {font-size:12px}
 }

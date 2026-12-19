@@ -135,7 +135,9 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
         const seam=touches && ((dx===0&&(a.x===0||a.x===extent))||(dy===0&&(a.y===0||a.y===extent)))
         if(len && !seam) {
           // The right-hand normal in south-positive tile space points outwards.
-          const light=Math.max(0,(dy*c.sun[0]-dx*c.sun[1])/len)
+          // Encode outward wall direction in one float. The shader can move
+          // the sun without rebuilding or re-uploading the merged tile.
+          const light=Math.atan2(-dx,dy)/(2*Math.PI)+0.5
           const i=v.length/7
           const ax=left+a.x*scale,ay=top+a.y*scale,bx=left+b.x*scale,by=top+b.y*scale
           v.push(ax,ay,0,height,0,light,seed, bx,by,0,height,len*scale,light,seed,

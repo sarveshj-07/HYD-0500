@@ -25,7 +25,7 @@ let workers=0
 for(const [key,item] of Object.entries(manifest)) {
   if(item.isWorker || key.endsWith('/maplibre-gl-csp-worker.js')) {
     const bytes=size(item.file)
-    if(['src/workers/buildings.ts','src/workers/search.ts'].includes(item.src)) {
+    if(['src/workers/buildings.ts','src/workers/search.ts','src/workers/analysis.ts'].includes(item.src)) {
       console.log('Deferred worker:',item.file,bytes,'B gzip')
       continue
     }

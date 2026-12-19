@@ -1,5 +1,5 @@
 import { closeSync, openSync, writeFileSync } from 'node:fs'
-import { bbox, graph } from '../config.mjs'
+import { bbox, graph, analysis } from '../config.mjs'
 
 export const classes = Object.keys(graph.speedKmh)
 export const headerBytes = 24, nodeBytes = 8, edgeBytes = 20
@@ -66,7 +66,15 @@ class Records {
   }
 }
 
+export function walkable(tags) {
+  const access=tags.foot??tags.access
+  if(tags.area==='yes' || ['no','private','agricultural','forestry','use_sidepath','customers'].includes(access)) return false
+  return analysis.walkClasses.includes(tags.highway) ||
+    (['trunk','trunk_link','cycleway','bridleway'].includes(tags.highway) && ['yes','permissive','designated'].includes(tags.foot))
+}
+
 export class RoadGraph {
+  constructor(walk=false) { this.walk=walk }
   #ids = new Map()
   #nodes = new Records(nodeBytes)
   #edges = new Records(edgeBytes)
@@ -81,9 +89,9 @@ export class RoadGraph {
     return index
   }
   addWay(id, tags, coords, refs) {
-    if (!drivable(tags)) return
+    if (this.walk ? !walkable(tags) : !drivable(tags)) return
     if (!refs || refs.length !== coords.length) throw Error('Node/coordinate mismatch on way ' + id)
-    const dir = direction(tags)
+    const dir = this.walk ? direction({oneway:tags['oneway:foot']}) : direction(tags)
     for (let i=1; i<coords.length; i++) {
       const a = coords[i-1], b = coords[i]
       const segment = clip(a,b)
@@ -98,8 +106,8 @@ export class RoadGraph {
         buf.writeUInt32LE(dir < 0 ? u : v, off+4)
         buf.writeFloatLE(length, off+8)
         buf.writeUInt32LE(id, off+12)
-        buf[off+16] = classes.indexOf(tags.highway)
-        buf[off+17] = graph.speedKmh[tags.highway]
+        buf[off+16] = this.walk ? Number(tags.highway==='steps') : classes.indexOf(tags.highway)
+        buf[off+17] = this.walk ? Math.round(10*(tags.highway==='steps'?analysis.graph.stairs:analysis.graph.walk)) : graph.speedKmh[tags.highway]
         buf[off+18] = Math.abs(dir)
         buf[off+19] = 0
       })
@@ -107,7 +115,7 @@ export class RoadGraph {
   }
   save(path) {
     const header = Buffer.alloc(headerBytes)
-    header.write('HYDG')
+    header.write(this.walk?'HYDW':'HYDG')
     header.writeUInt16LE(1,4)
     header.writeUInt16LE(headerBytes,6)
     header.writeUInt32LE(this.#nodes.count,8)

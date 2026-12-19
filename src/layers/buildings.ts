@@ -3,7 +3,10 @@ import {Box3,BufferAttribute,BufferGeometry,BackSide,Frustum,GLSL3,InterleavedBu
   InterleavedBufferAttribute,Mesh,RawShaderMaterial,type Camera,type WebGLRenderer} from 'three'
 import {candidates,intersection} from '../utils/spatial.mjs'
 import type {Feature,Ray} from '../core/features'
-import {building,interaction,detail,palette,zoom} from '../config.mjs'
+import shadowVertex from '../shaders/visual/shadow.vert?raw'
+import shadowFragment from '../shaders/visual/shadow.frag?raw'
+import type {Solar} from '../core/analysis'
+import {analysis,building,interaction,detail,palette,zoom} from '../config.mjs'
 import {metresPerWorld,origin,project,geographic} from '../utils/space.mjs'
 import type {Request,Result} from '../workers/buildings'
 import type {Tile,Payload} from '../workers/footprints'
@@ -16,7 +19,9 @@ type Job={key:string,tile:Tile,distance:number}
 type Cached={data:Payload,mesh?:Mesh,bytes:number,triangles:number,footprints:number,maxHeight:number}
 export type Metrics={tiles:number,footprints:number,triangles:number,drawCalls:number,waiting:number,lod:string}
 export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
+  const light=analysis.sun
   const u={
+    sunlight:uniform([0,0,1]),shadowVector:uniform([0,0]),darkness:uniform(0),shadowColor:uniform(rgb(palette.shadow)),
     accent:uniform(rgb(palette.selected)),tintStrength:uniform(0),opacity:uniform(1),
     low:uniform(rgb(palette.blockLow)),middle:uniform(rgb(palette.blockMid)),high:uniform(rgb(palette.blockHigh)),
     stops:uniform([...cfg.ramp]),windowColor:uniform(rgb(palette.window)),seed:uniform([...cfg.seed]),
@@ -28,6 +33,8 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
   const material=new RawShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines:{},
     // The south-positive Mercator Y axis flips MVT triangle winding.
     side:BackSide,glslVersion:GLSL3,depthTest:true,depthWrite:true,transparent:true,forceSinglePass:true})
+  const shadows=new RawShaderMaterial({vertexShader:shadowVertex,fragmentShader:shadowFragment,uniforms:u,defines:{},
+    side:BackSide,glslVersion:GLSL3,depthTest:false,depthWrite:false,transparent:true,forceSinglePass:true})
   const cache=new Map<string,Cached>(),wanted=new Set<string>(),inFlight=new Set<string>()
   const frustum=new Frustum(),box=new Box3()
   const stats:Metrics={tiles:0,footprints:0,triangles:0,drawCalls:0,waiting:0,lod:'Off'}
@@ -142,7 +149,7 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     }
     return best
   }
-  function draw(renderer:WebGLRenderer,opacity:number,night:boolean,highlights:Set<number>) {
+  function draw(renderer:WebGLRenderer,opacity:number,night:number,solar:Solar,highlights:Set<number>) {
     const enabled=opacity>0
     u.opacity.value=opacity
     const level=map.getZoom(),z=Math.min(zoom.max,Math.floor(level))
@@ -157,8 +164,30 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     if(!active) return
     const [lo,hi]=cfg.districtGain
     u.style.value[0]=lo+(hi-lo)*fade(cfg.districtZoom,level)
-    u.style.value[1]=night?cfg.nightGain:1
-    u.glass.value[3]=night?fade(cfg.windowZoom,level):0
+    u.style.value[1]=(1-night*(1-cfg.nightGain))*(light.nightAmbient+solar.day*(1-light.nightAmbient))
+    u.glass.value[3]=night*fade(cfg.windowZoom,level)
+    // SunCalc v2 reports degrees clockwise from north. Mercator Y is south.
+    const az=solar.azimuth*Math.PI/180,alt=Math.max(0,solar.altitude)*Math.PI/180
+    const sx=Math.sin(az),sy=-Math.cos(az)
+    const horizontal=solar.day*Math.cos(alt)
+    u.sunlight.value[0]=sx*horizontal
+    u.sunlight.value[1]=sy*horizontal
+    u.sunlight.value[2]=light.roofAmbient+light.roofSun*Math.sin(alt)
+    if(level>=light.shadowZoom && solar.altitude>0) {
+      const slope=1/Math.tan(Math.max(light.minAltitude,solar.altitude)*Math.PI/180)
+      u.shadowVector.value[0]=-sx*slope;u.shadowVector.value[1]=-sy*slope
+      u.darkness.value=light.shadowAlpha*opacity*Math.min(1,solar.altitude/light.minAltitude)
+      // Draw all projections first, keeping the existing shared depth buffer.
+      for(const key of wanted) {
+        const tile=cache.get(key)
+        if(!tile?.mesh) continue
+        tile.mesh.material=shadows
+        renderer.render(tile.mesh,camera)
+        tile.mesh.material=material
+        stats.drawCalls++
+        stats.triangles+=tile.triangles
+      }
+    }
     for(const key of wanted) {
       const tile=cache.get(key)
       if(!tile) {stats.waiting++;continue}
@@ -189,6 +218,7 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     worker?.terminate()
     for(const entry of cache.values()) entry.mesh?.geometry.dispose()
     cache.clear()
+    shadows.dispose()
     material.dispose()
   }}
 }

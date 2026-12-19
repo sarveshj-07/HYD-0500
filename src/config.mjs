@@ -73,6 +73,7 @@ export const credit = {
 // Browser settings share the data pipeline's bounding box, archive zoom limits and road classes.
 // CSS receives the palette before the first paint. Layer paint and GLSL use the same values.
 export const palette = {
+  reachNear:'#ff9cd9',reachMid:'#ed63c1',reachFar:'#be69ce',shadow:'#010712',
   blockLow:'#1c394e', blockMid:'#3a6984', blockHigh:'#6599ac', window:'#9adbea', poi:'#a1c6dc',
   ground:'#07131e', bar:'#060e18', surface:'#091622', edge:'#293d4b',
   text:'#f3f8fc', quiet:'#a1b5c5', cyan:'#41e3fa', selected:'#ff58c3',
@@ -139,9 +140,9 @@ export const detail = /** @type {const} */ ({
     maxHeight:220, near:16, boxArea:[1800,480,110,0], tall:30, minHeight:0.4,
     // Display colors interpolate at these height stops. Source heights stay unscaled.
     ramp:[4,25,90], districtZoom:[13,15.5], districtGain:[0.64,1],
-    sun:[-0.6,-0.8], wallAmbient:0.56, wallLight:0.36, baseShade:0.66,
+    wallAmbient:0.56, wallLight:0.36, baseShade:0.66,
     roofGain:1.02, nightGain:0.88, trimWidth:0.39, trimGain:0.32, trimPixels:0.9, roofVariation:0.13,
-    nightStart:18.5, nightEnd:6, clockInterval:60000,
+    clockInterval:60000,
     windowZoom:[15.6,17], pane:2.9, margin:[0.19,0.25], softness:0.07,
     litFraction:0.41, lightGain:0.71, seed:[12.9898,78.233,43758.55],
     windowFade:[0.4,1.2], maxSeed:4096
@@ -181,4 +182,28 @@ export const interaction = /** @type {const} */ ({
     'Roads only':[1,0,0,0,0,0,0],
     'Full city':[1,1,1,1,1,1,1]
   }
+})
+
+// Analysis uses local Mercator metres, seconds and km/h. Speeds, time costs
+// and traffic weights are model parameters, never measurements of live service.
+export const analysis = /** @type {const} */ ({
+  graph:{cell:180,snapLimit:1250,walk:4.8,stairs:2.4,metro:34,transfer:180,
+    metroAccess:520,driveFile:'data/roads.bin',idleMs:120000},
+  walkClasses:['primary','secondary','tertiary','unclassified','residential','living_street','service',
+    'primary_link','secondary_link','tertiary_link','pedestrian','track','path','footway','steps','road','corridor'],
+  field:{minutes:[5,10,20],resolution:512,minCell:12,walkBuffer:110,driveBuffer:260,edgePixels:1.3,
+    fill:[0.32,0.24,0.17],outline:0.94},
+  query:{cell:350,distances:[100,250,500,1000,2000,5000],lanes:[1,2,3,4,5,6,8],
+    categories:{hospital:'Hospitals',metro:'Metro stations',school:'Schools',college:'Colleges',pharmacy:'Pharmacies',
+      clinic:'Clinics',place_of_worship:'Places of worship',restaurant:'Restaurants',bus_station:'Bus stations',fuel:'Fuel stations'}},
+  vision:{fade:0.74,point:12,width:2.45,roadWidth:1.65,halo:5.1,period:320,flow:71,core:1,soft:0.21,
+    pathEdge:0.7,pulse:[0.02,0.24],ring:[0.44,0.035,0.12],dot:[0.15,0.25,0.23,2]},
+  sun:{latitude:17.385,longitude:78.4867,zoneMinutes:330,timeStep:5,twilight:[-6,8],minAltitude:12,
+    shadowAlpha:0.52,shadowZoom:14.5,nightAmbient:0.78,roofAmbient:0.82,roofSun:0.28},
+  simulation:{base:0.12,peaks:[[9,2.15,0.72],[13,2.6,0.27],[18.5,2.35,0.85]],
+    counts:[90,260,550],cores:[4,8],memory:[4,8],peopleShare:0.31,period:42,maxSegments:88,
+    streetSpeed:0.64,minZoom:12.5,carWidth:3.8,carLength:8.4,personRadius:2.35,fade:1.8,opacity:0.94,
+    rim:[0.53,0.78],corner:[0.68,0.38,1.55],windshield:[0.17,0.32,0.72]},
+  ui:{maxPoints:6,dragDelay:95,fitDuration:700,fitMaxZoom:17,pinZoom:14,pad:60,panelWidth:330,phonePanel:265,step:16,fine:2},
+  targets:{route:300,reach:1000}
 })

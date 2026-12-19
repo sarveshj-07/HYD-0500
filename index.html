@@ -87,7 +87,7 @@
               <button id="route-from"><svg class="icon"><use href="#route"/></svg>Route from here</button>
               <button id="iso-from"><svg class="icon"><use href="#rings"/></svg>Isochrone from here</button>
             </div>
-            <p>Sets a starting point on the map. Route and travel time calculations are unavailable.</p>
+            <p>Pins snap to the connected street network. Travel times are estimates.</p>
           </div>
           <div id="metrics"></div>
         </div>
@@ -97,11 +97,8 @@
       <div id="crosshair" aria-hidden="true" hidden><svg class="icon"><use href="#focus"/></svg></div>
       <div id="tip" aria-hidden="true" hidden></div>
       <div class="sr-only" id="notice" role="status" aria-live="polite"></div>
-      <div class="map-marker" id="start-mark" aria-hidden="true" hidden></div>
-      <div id="origin" hidden>
-        <button id="locate-start" title="Center on origin"><svg class="icon"><use href="#pin"/></svg><span id="origin-name"></span></button>
-        <button id="remove-start" aria-label="Clear origin"><svg class="icon"><use href="#x"/></svg></button>
-      </div>
+      <section id="analysis" aria-label="Map analysis" hidden></section>
+      <div id="waypoints" role="group" aria-label="Draggable map points"></div>
       <div id="views" role="group" aria-label="Camera presets">
         <button aria-label="Top-down" title="Top-down (1)" aria-keyshortcuts="1" aria-pressed="false"><svg class="icon"><use href="#aerial"/></svg><span>Top-down</span></button>
         <button aria-label="Isometric" title="Isometric (2)" aria-keyshortcuts="2" aria-pressed="false"><svg class="icon"><use href="#iso"/></svg><span>Isometric</span></button>
@@ -170,6 +167,9 @@
       <div><dt>Select / clear</dt><dd><kbd>Enter</kbd> / <kbd>Esc</kbd></dd></div>
       <div><dt>Search / bookmarks</dt><dd><kbd>/</kbd> / <kbd>B</kbd></dd></div>
       <div><dt>Layers / info</dt><dd><kbd>L</kbd> / <kbd>I</kbd></dd></div>
+      <div><dt>Route / reach</dt><dd><kbd>R</kbd> / <kbd>G</kbd></dd></div>
+      <div><dt>Query / time</dt><dd><kbd>Q</kbd> / <kbd>T</kbd></dd></div>
+      <div><dt>Move a pin</dt><dd>Focus it and use arrows</dd></div>
       <div><dt>Camera views</dt><dd><kbd>1</kbd> to <kbd>4</kbd> · Esc stops orbit</dd></div>
       <div><dt>Initial view</dt><dd><kbd>Home</kbd></dd></div>
     </dl>

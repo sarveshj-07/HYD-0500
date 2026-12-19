@@ -1,4 +1,6 @@
 import type {Map as CityMap} from 'maplibre-gl'
+import type {Scene} from '../core/analysis'
+import {sunlight,localMinute} from '../utils/daylight'
 import {roadOpacity} from '../layers/base'
 import {detail,style,zoom,interaction} from '../config.mjs'
 import {element} from './shell'
@@ -12,6 +14,7 @@ const icon=(id:string)=>'<i class="key-icon" style="background-position-x:var(--
 const swatch=(id:string)=>'<i class="sample '+id+'"></i>'
 
 export function setupDetails(map:CityMap) {
+  const scene:Scene={solar:sunlight(localMinute()),playing:!matchMedia('(prefers-reduced-motion: reduce)').matches,alpha:1}
   const active={roads:true,rail:true,blocks:true,water:true,parks:true,poi:true,labels:true}
   const opacity={roads:1,rail:1,blocks:1,water:1,parks:1,poi:1,labels:1}
   const drawer=element('layers-panel'),info=element('metrics')
@@ -36,7 +39,9 @@ export function setupDetails(map:CityMap) {
     <input id="show-${key}" type="checkbox" role="switch" checked></label>
     <div class="opacity"><input id="alpha-${key}" type="range" min="0" max="100" step="${interaction.opacityStep}" value="100"
       aria-label="${titles[key]} opacity"><span id="value-${key}">100%</span></div></div>`).join('')+
-    `<label class="lighting">Windows<select id="windows" aria-label="Building window lighting"><option value="auto">Auto · IST</option><option value="day">Day</option><option value="night">Night</option></select></label>`
+    `<div class="layer-row"><label class="layer-option">${swatch('roads')}Simulated traffic<input id="show-traffic" type="checkbox" role="switch"></label>
+    <div class="opacity"><input id="alpha-traffic" type="range" min="0" max="100" value="100" aria-label="Simulated traffic opacity" disabled><span id="value-traffic">100%</span></div></div>
+    <label class="lighting">Windows<select id="windows" aria-label="Building window lighting"><option value="auto">Auto · IST</option><option value="day">Day</option><option value="night">Night</option></select></label>`
   info.innerHTML=`<h2>Building layer</h2><dl>${['Detail','Tiles','Footprints','Draw calls','Triangles','Windows'].map(
     (label,i)=>'<div><dt>'+label+'</dt><dd id="metric-'+i+'">—</dd></div>').join('')}</dl>
     <p>Most heights are estimated from the building type. Platform markers and lit windows are schematic.</p>`
@@ -47,21 +52,29 @@ export function setupDetails(map:CityMap) {
   info.insertBefore(all,info.querySelector('p'))
   const frameFields=all.querySelectorAll('dd')
   const lighting=element<HTMLSelectElement>('windows')
-  const clock=new Intl.DateTimeFormat('en-GB',{timeZone:style.shell.clockZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
   function updateNight() {
-    const parts=clock.format(new Date()).split(':').map(Number)
-    const time=parts[0]!+parts[1]!/60
-    const enabled=lighting.value==='auto'?(time>=detail.blocks.nightStart || time<detail.blocks.nightEnd):lighting.value==='night'
-    if(night!==enabled) {night=enabled;last=-Infinity;map.triggerRepaint()}
+    night=lighting.value==='auto'?scene.solar.day<0.5:lighting.value==='night'
+    last=-Infinity
+    map.triggerRepaint()
   }
   updateNight()
   lighting.onchange=updateNight
-  const interval=window.setInterval(updateNight,detail.blocks.clockInterval)
+  function setTime(minutes:number) {
+    scene.solar=sunlight(minutes)
+    updateNight()
+  }
+  let traffic=false
+  function showTraffic(on:boolean) {
+    if(traffic===on) return
+    traffic=on
+    legendRows()
+  }
   function legendRows() {
     const z=map.getZoom()
     const entries:string[]=[]
     const row=(i:string,name:string)=>entries.push('<span>'+i+name+'</span>')
     if(active.roads) row(swatch('roads'),'Roads')
+    if(traffic) row(swatch('agents'),'Simulated traffic')
     if(active.rail && z>=zoom.rail) row(z>=n.metroIcon?icon('metro'):swatch('rail'),'Rail & metro')
     if(active.water) row(swatch('water'),'Water')
     if(active.parks && z>=zoom.park) row(swatch('parks'),'Parks')
@@ -164,6 +177,8 @@ export function setupDetails(map:CityMap) {
     if(!frame) frame=requestAnimationFrame(()=>apply())
   }
   presetButtons.forEach((button,i)=>button.onclick=()=>{
+    const trafficSwitch=element<HTMLInputElement>('show-traffic')
+    if(trafficSwitch.checked && presets[i]![0]!=='Full city') trafficSwitch.click()
     groups.forEach((_id,j)=>{
       const amount=presets[i]![1][j]!
       switches[j]!.checked=amount>0 && !switches[j]!.disabled
@@ -219,11 +234,10 @@ export function setupDetails(map:CityMap) {
   element('info-button').addEventListener('click',showInfo)
   map.on('zoom',legendRows)
   legendRows()
-  return {active,opacity,raise(){elevated=true;cancelAnimationFrame(frame);apply(true)},get night(){return night},failure,metrics,dispose() {
+  return {active,opacity,scene,setTime,showTraffic,raise(){elevated=true;cancelAnimationFrame(frame);apply(true)},get night(){return lighting.value==='auto'?1-scene.solar.day:Number(night)},failure,metrics,dispose() {
     cancelAnimationFrame(frame)
     element('info-button').removeEventListener('click',showInfo)
     map.off('zoom',legendRows)
     reduced.removeEventListener('change',resize)
-    window.clearInterval(interval)
   }}
 }
