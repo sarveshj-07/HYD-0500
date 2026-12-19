@@ -1,7 +1,7 @@
 import {loadMap} from './core/lazy'
 import {archiveProtocol} from './core/archive'
 import {element, homeCenter, setupShell} from './ui/shell'
-import {performanceBudget, style} from './config.mjs'
+import {performanceBudget, style, hud} from './config.mjs'
 
 const closeShell=setupShell()
 const splash=element('splash')
@@ -10,7 +10,7 @@ const progress=element<HTMLProgressElement>('progress')
 const message=element('message')
 const problem=element('problem')
 const overlays=element('overlays')
-const archive=archiveProtocol(new URL('data/city.pmtiles',document.baseURI).href)
+const archive=archiveProtocol(new URL(hud.cityArchive,document.baseURI).href)
 const unsupported='This map needs WebGL 2. Enable graphics acceleration in your browser or open the map on a supported device.'
 let failed=false
 let dispose:(()=>void)|undefined
@@ -58,7 +58,7 @@ async function start() {
   if (!window.WebGL2RenderingContext) return fail(unsupported)
   report(15,'Loading map engine')
   const engine=loadMap()
-  if(new URLSearchParams(location.search).get('profile')!=='hitec') archive.warm(homeCenter(),viewport.clientWidth,viewport.clientHeight)
+  if(!location.hash && new URLSearchParams(location.search).get('profile')!=='hitec') archive.warm(homeCenter(),viewport.clientWidth,viewport.clientHeight)
   const {openMap}=await engine
   if (failed) return
   report(40,'Opening city archive')

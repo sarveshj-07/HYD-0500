@@ -8,9 +8,12 @@
   <link rel="icon" href="./src/ui/mark.svg">
   <link rel="stylesheet" href="./src/ui/shell.css">
   <link rel="stylesheet" href="./src/ui/interaction.css">
+  <link rel="stylesheet" href="./src/ui/hud.css">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-5-2 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"/></symbol>
+    <symbol id="overview-icon" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2ZM9 3v16m6-14v16"/></symbol>
     <symbol id="magnify" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
     <symbol id="saved" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></symbol>
     <symbol id="aerial" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM10 3v18M10 11h11M3 15h7"/></symbol>
@@ -47,6 +50,7 @@
     </div>
     <div class="clock"><svg class="icon"><use href="#clock"/></svg><time id="time"></time><span>IST</span></div>
     <div class="tools">
+      <button id="share" class="square" disabled aria-label="Copy link to this view" title="Copy link to this view"><svg class="icon"><use href="#link"/></svg><span>Share</span></button>
       <button id="shortcuts" class="square" aria-label="Map controls" title="Map controls (?)" aria-haspopup="dialog"><svg class="icon"><use href="#keys"/></svg></button>
       <button id="fullscreen" class="square" title="Enter fullscreen" aria-label="Enter fullscreen"><svg class="icon"><use href="#expand"/></svg></button>
     </div>
@@ -79,17 +83,21 @@
           <svg class="icon"><use href="#info"/></svg><span>Map info</span><svg class="icon arrow"><use href="#down"/></svg>
         </button>
         <div id="info-panel" class="panel" role="region" aria-labelledby="info-button" hidden>
+          <button id="sheet-grip" aria-label="Collapse map info" aria-expanded="true" aria-controls="info-content"><i></i></button>
+          <div id="info-content">
           <div id="feature" hidden>
             <div class="card-head"><span id="kind"></span><button id="deselect" aria-label="Clear selection"><svg class="icon"><use href="#x"/></svg></button></div>
             <h2 id="feature-name" tabindex="-1"></h2>
             <dl id="attributes"></dl>
+            <p id="street-status" role="status" hidden></p>
             <div class="actions">
               <button id="route-from"><svg class="icon"><use href="#route"/></svg>Route from here</button>
               <button id="iso-from"><svg class="icon"><use href="#rings"/></svg>Isochrone from here</button>
             </div>
             <p>Pins snap to the connected street network. Travel times are estimates.</p>
           </div>
-          <div id="metrics"></div>
+          <div id="metrics"><p role="status">Loading map details…</p></div>
+          </div>
         </div>
       </aside>
       <div class="map-marker" id="hover-mark" aria-hidden="true" hidden></div>
@@ -127,6 +135,20 @@
         </button>
         <div id="legend-body" aria-live="polite"></div>
       </section>
+      <section id="overview" aria-label="City overview" hidden>
+        <button id="overview-toggle" aria-controls="overview-jump" aria-expanded="true" aria-label="Toggle minimap" title="Toggle minimap"><svg class="icon"><use href="#overview-icon"/></svg><span>Overview</span><svg class="icon arrow"><use href="#down"/></svg></button>
+        <button id="overview-jump" aria-label="Minimap. Click to jump or use arrow keys then Enter." title="Click to jump · arrows and Enter">
+          <img id="overview-image" alt="">
+          <svg id="overview-frame" aria-hidden="true"><polygon id="footprint"/><g id="sight"><circle r="9"/><path d="M0 -21 6 -10 0 -13 -6 -10Z"/></g><path id="aim" d="M-15 0H15M0 -15V15" visibility="hidden"/></svg>
+          <span id="overview-note" role="status">Loading overview…</span>
+        </button>
+      </section>
+      <section id="intro" hidden aria-label="Map introduction">
+        <span id="intro-count"></span><span id="intro-stage" role="status"></span>
+        <button id="skip-intro">Skip <svg class="icon" viewBox="0 0 24 24"><path d="m4 5 10 7-10 7ZM19 5v14"/></svg></button>
+        <i></i>
+      </section>
+      <div id="feedback" aria-live="polite" aria-atomic="true"><div class="busy" id="controls-status">Loading controls…</div></div>
       <div class="scale"><span id="distance"></span><div id="ruler"></div></div>
     </div>
     <section class="splash" id="splash" aria-labelledby="message">
@@ -145,10 +167,19 @@
     <dl class="readout">
       <div><dt>Zoom</dt><dd id="zoom">—</dd></div>
       <div><dt>Pitch</dt><dd id="pitch">—</dd></div>
-      <div><dt>Bearing</dt><dd id="bearing">—</dd></div>
+      <div><dt><abbr title="Camera heading">HDG</abbr></dt><dd id="bearing">—</dd></div>
+      <div><dt><abbr title="Vertical field of view">FOV</abbr></dt><dd id="fov">—</dd></div>
+      <div class="height-readout"><dt><abbr title="Camera height above the map plane">Alt</abbr></dt><dd id="altitude">—</dd>
+        <dd id="altimeter" role="meter" aria-label="Camera altitude above map, logarithmic scale"><i></i></dd>
+      </div>
     </dl>
     <div class="credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><span> · </span><button id="credits" aria-haspopup="dialog">Overture &amp; credits</button></div>
   </footer>
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <div class="dialog-heading"><h2 id="share-title">Share this view</h2><form method="dialog"><button aria-label="Close share dialog"><svg class="icon"><use href="#x"/></svg></button></form></div>
+    <p>Automatic copying is unavailable. Select and copy the link below.</p>
+    <input type="text" readonly id="share-url" aria-label="Map link">
+  </dialog>
   <dialog id="sources" aria-labelledby="source-title">
     <div class="dialog-heading"><h2 id="source-title">Map data</h2><form method="dialog"><button aria-label="Close credits"><svg class="icon"><use href="#x"/></svg></button></form></div>
     <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> via Geofabrik and <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> under <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.</p>
@@ -158,6 +189,8 @@
   <dialog id="help" aria-labelledby="help-title">
     <div class="dialog-heading"><h2 id="help-title">Map controls</h2><button id="close" aria-label="Close map controls"><svg class="icon"><use href="#x"/></svg></button></div>
     <dl>
+      <div><dt>Overview</dt><dd>Click, or arrows then Enter</dd></div>
+      <div><dt>Share</dt><dd>Copy the current view link</dd></div>
       <div><dt>Pan</dt><dd>Drag or arrow keys</dd></div>
       <div><dt>Zoom</dt><dd>Scroll, pinch or <kbd>+</kbd> <kbd>−</kbd></dd></div>
       <div><dt>Rotate</dt><dd>Right-drag or <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dd></div>

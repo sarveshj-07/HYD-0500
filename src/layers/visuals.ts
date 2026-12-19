@@ -150,11 +150,11 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     renderer!.resetState()
     const zoom=u.zoom.value
     const {rail,roads}=details.active
-    u.visible.value[0]=details.opacity.roads
+    u.visible.value[0]=details.opacity.roads*details.roadGain
     u.visible.value[1]=details.opacity.rail
     if(roads||rail) draw('shadows',shadow,d.shadow,d.shadowAlpha)
     const measure=timer?.start('buildings')
-    blocks.draw(renderer!,details.opacity.blocks,details.night,details.scene.solar,selection.buildings)
+    blocks.draw(renderer!,details.opacity.blocks*(details.scene.opening??1),details.night,details.scene.solar,selection.buildings)
     if(measure) timer!.end()
     timer?.buildings(blocks.stats)
     const pillars=fade(d.pierZoom,zoom)
@@ -173,7 +173,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       }
     }
     const strength=fade(r.pulseFade,zoom)
-    if(cinematic && roads && strength) draw('pulse',pulse,r.pulseExpand,strength)
+    if(cinematic && roads && strength && details.roadGain===1) draw('pulse',pulse,r.pulseExpand,strength)
     if(roads) for(const shape of selection.shapes) {
       u.selectedRoad.value=1
       highlight.geometry=shape

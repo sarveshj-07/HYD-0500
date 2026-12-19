@@ -1,7 +1,7 @@
 import type {AddProtocolAction} from 'maplibre-gl'
 import type {Request, Reply} from '../workers/messages'
 import {openArchiveWorker} from './lazy'
-import {camera,performanceBudget} from '../config.mjs'
+import {camera,performanceBudget,hud} from '../config.mjs'
 
 export function archiveProtocol(url:string) {
   let worker: Worker | undefined
@@ -40,12 +40,20 @@ export function archiveProtocol(url:string) {
     signal.throwIfAborted()
     connect()
     const id = serial++
+    const timeout=window.setTimeout(()=>{
+      pending.delete(id)
+      signal.removeEventListener('abort',cancel)
+      send({id,cancel:true})
+      reject(Error('Tile request timed out'))
+    },hud.requestMs)
     const cancel = () => {
+      clearTimeout(timeout)
       pending.delete(id)
       send({id,cancel:true})
       reject(signal.reason)
     }
     pending.set(id,reply=>{
+      clearTimeout(timeout)
       pending.delete(id)
       signal.removeEventListener('abort',cancel)
       if ('error' in reply) reject(new Error(reply.error))

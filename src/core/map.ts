@@ -4,11 +4,12 @@ import type {setupInteractions} from '../ui/interactions'
 import {setupMode} from '../ui/mode'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url'
 import type {archiveProtocol} from './archive'
-import {bbox, camera, detail, performanceBudget as budget, zoom} from '../config.mjs'
+import {bbox, camera, detail, hud, performanceBudget as budget, zoom} from '../config.mjs'
 import {addAtlas} from '../layers/atlas'
 import {addPatterns} from '../layers/patterns'
 import {baseStyle} from '../layers/base'
-import {element,setupNavigation,homeCenter} from '../ui/shell'
+import {readCamera} from '../utils/view'
+import {element,homeCenter} from '../ui/shell'
 
 type Progress = (amount:number,label:string)=>void
 export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Progress,fail:(message:string)=>void) {
@@ -16,14 +17,22 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   setWorkerCount(budget.tileWorkers)
   setWorkerUrl(workerUrl)
   const bench=new URLSearchParams(location.search).get('profile')==='hitec'?detail.benchmark:null
+  const params=new URLSearchParams(location.hash.length<=hud.maxLink?location.hash.slice(1):'')
+  const linked=readCamera(params)
+  const mode=setupMode(linked?params.get('fx'):undefined)
+  const mobile=matchMedia('(max-width:'+hud.compact+'px), (pointer:coarse)').matches
+  const opening=!location.hash && !new URLSearchParams(location.search).has('profile') &&
+    !mobile && document.documentElement.dataset.mode==='cinematic'?new AbortController():undefined
+  if(opening) for(const kind of ['pointerdown','wheel','keydown','touchstart'])
+    window.addEventListener(kind,()=>opening.abort(),{capture:true,passive:true,signal:opening.signal})
   const map=new MapLibreMap({
-    container:element('map'),style:baseStyle(protocol.url),canvasContextAttributes:{contextType:"webgl2"},maxBounds:bbox,
-    center:bench?[...bench.center]:homeCenter(),zoom:bench?.zoom??camera.zoom,
-    pitch:bench?.pitch??camera.pitch,bearing:bench?.bearing??camera.bearing,
+    container:element('map'),style:baseStyle(protocol.url,opening?hud.intro.dim:1),canvasContextAttributes:{contextType:"webgl2"},maxBounds:bbox,
+    center:linked?.center??(bench?[...bench.center]:homeCenter()),zoom:linked?.zoom??bench?.zoom??camera.zoom,
+    pitch:linked?.pitch??bench?.pitch??camera.pitch,bearing:linked?.bearing??bench?.bearing??camera.bearing,
     maxZoom:camera.maxZoom,minZoom:zoom.min,maxPitch:camera.maxPitch,bearingSnap:camera.northSnap,
     dragRotate:true,pitchWithRotate:true,touchPitch:true,touchZoomRotate:true,keyboard:true,
     attributionControl:false,renderWorldCopies:false,fadeDuration:0,
-    pixelRatio:Math.min(window.devicePixelRatio,budget.pixelRatio),maxTileCacheSize:budget.tileCache
+    pixelRatio:Math.min(window.devicePixelRatio,mobile?hud.mobilePixelRatio:budget.pixelRatio),maxTileCacheSize:budget.tileCache
   })
   map.once('style.load',()=>{addPatterns(map);addAtlas(map)})
   const canvas=map.getCanvas()
@@ -34,11 +43,11 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   let centerLoaded=false
   const requested=new Set<string>()
   const received=new Set<string>()
-  const mode=setupMode()
   let ui:Promise<ReturnType<typeof setupInteractions>|undefined>
   const loading=new AbortController()
   let closeVisuals:(()=>void)|undefined
   const dispose=()=>{
+    opening?.abort()
     loading.abort()
     mode.dispose()
     closeVisuals?.()
@@ -47,6 +56,7 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   }
   map.on('error',event=>{
     console.error(event.error)
+    if(ready) document.dispatchEvent(new Event('hyd:tile-error'))
     if (!ready) fail('The city map could not be loaded. Check that the data files are available and the host accepts byte ranges.')
   })
   map.on('webglcontextlost',()=>fail('The browser lost its graphics context. Reload to reconnect to WebGL.'))
@@ -69,11 +79,10 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     ready=true
     map.off('render',onFrame)
     progress(100,'Map ready')
-    setupNavigation(map)
     performance.mark('hyd:map')
     ui=import('../ui/interactions').then(module=>{
-      if(!loading.signal.aborted) return module.setupInteractions(map,loading.signal)
-    })
+      if(!loading.signal.aborted) return module.setupInteractions(map,loading.signal,opening)
+    }).catch(()=>{if(!loading.signal.aborted) fail('Map controls could not be loaded. Reload to retry.');return undefined})
   }
   // Release input only on an actual rendered frame with the center and most of
   // the initial tiles available. Peripheral tiles can finish in the background.
@@ -87,12 +96,16 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     performance.mark('hyd:complete')
     const {signal}=loading
     Promise.all([loadVisuals(),loadMesh(signal),ui,ui.then(api=>api?.directory)]).then(([module,bytes,api,directory])=>{
-      if(!signal.aborted && api && directory) closeVisuals=module.install(map,mode,api.details,bytes,directory)
+      if(!signal.aborted && api && directory) {
+        closeVisuals=module.install(map,mode,api.details,bytes,directory)
+        api.ready()
+      }
     }).catch(error=>{
       if(signal.aborted) return
       console.error(error)
       mode.dispose()
-      ui.then(api=>api?.details.failure()).catch(()=>fail('Map controls could not be loaded. Reload to retry.'))
+      opening?.abort()
+      void ui.then(api=>api?.failure())
       const controls=document.querySelector<HTMLElement>('.modes')!
       controls.textContent='Visual effects unavailable'
       controls.setAttribute('role','status')

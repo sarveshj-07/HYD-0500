@@ -207,3 +207,15 @@ export const analysis = /** @type {const} */ ({
   ui:{maxPoints:6,dragDelay:95,fitDuration:700,fitMaxZoom:17,pinZoom:14,pad:60,panelWidth:330,phonePanel:265,step:16,fine:2},
   targets:{route:300,reach:1000}
 })
+
+// Screen sizes are CSS pixels. The overview raster is produced offline at
+// higher resolution so the main map never needs a second WebGL context.
+export const hud = /** @type {const} */ ({
+  cityArchive:'data/city.pmtiles',updateMs:64, altitude:[10,100000], overviewWidth:448, overviewSample:3,
+  overview:{motorway:2.1,trunk:1.8,primary:1.35,secondary:0.94,rail:1.65},
+  overviewStep:0.05, compact:760, sheetThreshold:54, mobilePixelRatio:1.5,
+  shareDelay:220, maxLink:2200, coordinateDigits:7, cameraDigits:4,
+  noticeDelay:260, noticeMs:4600, requestMs:30000,
+  intro:{railMs:850,roadMs:850,buildingMs:1100,trafficMs:2200,fadeMs:400,maxMs:10500,
+    dim:0.13,count:220,halfWidth:4750,halfHeight:2850,seed:500}
+})

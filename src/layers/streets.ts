@@ -1,3 +1,4 @@
+import {hud} from '../config.mjs'
 import {normal,project,roadIndex} from '../utils/space.mjs'
 import type {Location,Directory} from '../core/features'
 import type {Hit} from './picking'
@@ -35,7 +36,7 @@ export function streets({vertices,picks}:ReturnType<typeof geometry>,directory:D
     const page=directory.pages.slice().reverse().find(([first])=>first<=group)
     if(!page) throw Error('No road page')
     const [,offset,size]=page
-    const request=await fetch(url,{headers:{Range:'bytes='+offset+'-'+(offset+size-1)},signal})
+    const request=await fetch(url,{headers:{Range:'bytes='+offset+'-'+(offset+size-1)},signal:AbortSignal.any([signal,AbortSignal.timeout(hud.requestMs)])})
     if(!request.ok) throw Error('Street data unavailable')
     const data=await request.blob()
     const part=request.status===206?data:data.slice(offset,offset+size)

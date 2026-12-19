@@ -1,6 +1,6 @@
 import type {Place} from '../core/features'
 import {human} from '../core/features'
-import {interaction} from '../config.mjs'
+import {hud,interaction} from '../config.mjs'
 import bookmarks from '../../data/bookmarks.json'
 import {element,setDrawer} from './shell'
 
@@ -8,11 +8,11 @@ export function setupSearch(fly:(place:Place)=>void,signal:AbortSignal) {
   const input=element<HTMLInputElement>('search'),panel=element('results'),list=element('choices')
   const heading=element('result-title'),saved=element('bookmarks'),container=element('finder')
   const clear=element('clear-query')
-  let queued=false,timer=0,cursor=-1,items:Place[]=[],worker:Worker|undefined
+  let queued=false,timer=0,deadline=0,cursor=-1,items:Place[]=[],worker:Worker|undefined
   input.maxLength=interaction.search.maxLength
   function close(){
     queued=false
-    clearTimeout(timer)
+    clearTimeout(timer);clearTimeout(deadline)
     panel.hidden=true
     input.setAttribute('aria-expanded','false')
     saved.setAttribute('aria-expanded','false')
@@ -56,7 +56,12 @@ export function setupSearch(fly:(place:Place)=>void,signal:AbortSignal) {
     heading.textContent=title
     list.scrollTop=0
   }
-  function failed(){show([],'Search index unavailable. Bookmarks still work.')}
+  function failed(){
+    clearTimeout(deadline)
+    worker?.terminate()
+    worker=undefined
+    if(!panel.hidden && input.value.trim()) show([],'Search unavailable. Type again to retry or use bookmarks.')
+  }
   function open() {
     setDrawer()
     const text=input.value.trim()
@@ -65,20 +70,23 @@ export function setupSearch(fly:(place:Place)=>void,signal:AbortSignal) {
     saved.setAttribute('aria-expanded',String(!text))
     clear.hidden=!input.value
     queued=false
-    clearTimeout(timer)
+    clearTimeout(timer);clearTimeout(deadline)
     if(!text) return show(bookmarks as Place[],'Bookmarks')
     show([],'Searching…')
     timer=window.setTimeout(()=>{
       if(!worker) {
-        worker=new Worker(new URL('../workers/search.ts',import.meta.url),{type:'module',name:'hyd-search'})
+        try {worker=new Worker(new URL('../workers/search.ts',import.meta.url),{type:'module',name:'hyd-search'})}
+        catch {failed();return}
         worker.onerror=failed
         worker.onmessage=({data}:{data:{query:string,items:Place[],error?:boolean}})=>{
           if(input.value.trim()!==data.query || panel.hidden) return
+          clearTimeout(deadline)
           if(data.error) return failed()
           show(data.items,data.items.length?'Search results':'No matches in Hyderabad')
           if(queued) choose(0)
         }
       }
+      deadline=window.setTimeout(failed,hud.requestMs)
       worker.postMessage(text)
     },interaction.search.delay)
   }
@@ -113,6 +121,6 @@ export function setupSearch(fly:(place:Place)=>void,signal:AbortSignal) {
   document.addEventListener('pointerdown',outside,{signal})
   document.addEventListener('focusin',outside,{signal})
   document.addEventListener('keydown',e=>{if(e.key==='Escape') close()},{signal})
-  signal.addEventListener('abort',()=>{clearTimeout(timer);worker?.terminate()})
+  signal.addEventListener('abort',()=>{clearTimeout(timer);clearTimeout(deadline);worker?.terminate()})
   return {focus,close}
 }

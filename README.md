@@ -1,6 +1,6 @@
 # HYD-0500 · Hyderabad
 
-Phase 6 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Both PMTiles archives are self-hosted. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
+Phase 7 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Both PMTiles archives are self-hosted. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
 
 ## Run the map
 
@@ -16,6 +16,67 @@ Open the local URL printed by Vite. Use `npm run dev` for development with hot r
 - Pan by dragging or using arrow keys while the map is focused. Scroll, pinch or use the + and − buttons to zoom. Right-drag vertically to pitch and horizontally to rotate. On touchscreens use two fingers. With the keyboard hold Shift while using the arrow keys.
 - The compass levels the view and points north. The target button or Home returns to the initial view near Hussain Sagar. Use ? for shortcuts. The status bar follows the camera. Layers changes the map contents and window lighting. Map info shows live rendering counts. Escape closes either drawer.
 - A progress screen covers initialization. A WebGL 2 failure displays recovery instructions. Reduced-motion preferences disable the reveal animation and camera button transitions. Screen width determines the initial longitude to keep the lake in view.
+
+## Phase 7 HUD and sharing
+
+Open the plain preview URL on a desktop with Cinematic selected to see the introduction. A shared link, a profiling URL, Clean, a compact or coarse-pointer screen, or a reduced-motion preference skips it. To see it again, select Cinematic and reopen the plain URL without a fragment or query string.
+
+### How to verify
+
+| Control | Check |
+| --- | --- |
+| Camera instruments | Pan, zoom, tilt, rotate and resize. The footer tracks center latitude and longitude, zoom, pitch, heading clockwise from north, vertical field of view and camera height above the map plane. Reset north with the compass. |
+| Altitude ruler and scale | The cyan marker moves along a logarithmic ruler from 10 m to 100 km, with a long tick at each factor of ten. At the same target, zoom and viewport, tilting from 0° to 60° halves camera height. The scale bar samples ground distance at its actual screen row. |
+| Overview | Click or tap on the overview to jump. The magenta outline follows the projected viewport. The ring marks the map center and the pointer shows the heading. For keyboard navigation, focus the map inside Overview, move the cross with the arrows and press Enter to jump or Escape to cancel. The header collapses it. |
+| Mobile | Start with a fresh mobile browser. Clean is the default, and the legend and overview start collapsed. Tap a feature to open its bottom sheet. Tap the handle or swipe down to collapse it, swipe up to expand it, or swipe down again to dismiss it. Route and Reach can start from the sheet. |
+| Intro | With no input, watch Rails, Roads, Buildings, then People and cars. Try dragging the map while the sequence is running. The gesture takes effect immediately. Skip, a pointer press, wheel movement, touch, a key or a camera move ends the sequence. The intro does not move the camera or change saved layer preferences. |
+| Share | Pick a feature, change the time and opacity, then use **Share**. Open the link in a second tab. Check the camera, layer settings, IST time, name, card and magenta highlight. Repeat with a trip, reach bands or a query. When clipboard access is unavailable, the button opens a selectable link. |
+
+MapLibre supplies the vertical FOV and camera position. Altitude subtracts the camera target elevation. This is a virtual height above a flat map. The HUD samples at most once per 64 ms during continuous movement, flushes at the end of a move and remeasures on resize. The FOV generally stays constant during zooming. Four unprojected viewport corners map into the same north-up Mercator space as the overview image. The outline clips at the edge of the dataset. The overview is a fixed OSM reference image and remains available even if every main map layer is hidden.
+
+### View links
+
+The address bar updates after camera and control changes using `history.replaceState`. Share takes an immediate snapshot and removes the profiling query. The versioned URL fragment holds the camera, eight layer switches and their slider levels, IST minute, window override, visual mode, simulation playback, selected feature reference and any active analysis inputs. The fragment stays in the browser. Anyone with the link can see its coordinates, including route points. Copying a link does not grant access to a private host.
+
+The receiving tab opens at the saved minute on the current Hyderabad calendar day. Use **Time → Use current time** to resume the clock. Route, reach and query results are recomputed locally. A feature reference stores a numeric ID, type, source zoom and location. The app resolves attributes from its local directory, mapped sites or a worker reading the relevant PMTiles records. A feature does not need to be inside the current viewport to restore its card. Links do not store screenshots, feature names, search text, generated agent positions or panel geometry. Camera bounds and different viewport shapes can change the visible extent. Reduced motion takes priority over animation settings. Invalid parameters fall back to local defaults. A changed dataset can make a saved selection unavailable.
+
+### Loading, empty results and recovery
+
+- The startup screen reports map progress, unsupported WebGL and archive failures. During use, short operations complete silently and slower reads show a loading message. An interrupted read cannot overwrite a more recent selection or analysis request.
+- Search distinguishes pending, missing data and no matches. Type again after a failure or open bookmarks. Selecting empty map space, selecting an unavailable shared feature and turning all layers off each show a reason. The building panel distinguishes hidden layers, insufficient zoom, pending tiles, empty geometry and unavailable data.
+- Overview can retry a failed image fetch. A road card reports a pending or unavailable full-street highlight. Reselect the street to retry. Failed analysis requests offer **Retry**. A zero-match query suggests changing the filters. The traffic panel distinguishes insufficient zoom, zero opacity, no connected streets and loading failures.
+- To exercise these states, block the overview image, search data or drive graph individually in browser developer tools, then unblock and retry. A missing 3D asset leaves the native map available with a warning. Reload after restoring the asset. The application needs a browser supporting WebGL 2, module workers, DecompressionStream and modern AbortSignal APIs.
+
+### Generated assets
+
+| File | Bytes | Source |
+| --- | ---: | --- |
+| `data/overview.png` | 53,959 | A 448 × 376 local raster derived from OSM arterial roads, metro lines, parks and water |
+| `data/intro.bin` | 24,516 | Gzipped, reproducibly sampled trajectories for 152 simulated cars and 68 pedestrians near the initial view |
+
+Both are committed. There are no new dependencies, keys or manual downloads. The opening animation reads a short local sample. The full walking and driving networks remain deferred until needed by an analysis tool or the traffic switch. The intro ends with simulated traffic off. A saved visual preference can override the device default. Mobile rendering caps the pixel ratio at 1.5.
+
+To regenerate just these files, first have `work/city.geojsonl`, `data/snapshot/roads.bin.0` and `data/walk.bin` from the same snapshot. The full `npm run data:generate` command includes this step.
+
+```sh
+node src/data/overview.mjs
+npm run build
+```
+
+### Phase 7 measurements
+
+The production build passed 38 tests. Initial main-thread JavaScript including MapLibre measured **247,601 bytes gzip** against the 250,000-byte limit. Startup workers add 132,312 bytes, bringing the combined figure to 379,913 bytes. The controls, Three.js and selection worker load separately at 19,912, 146,271 and 8,667 bytes gzip respectively.
+
+Chromium at 1280 × 800 with simulated 9 Mbps download and 50 ms latency reported the first meaningful map at 1.477 s and MapLibre load at 1.930 s. The longest observed startup task was 306 ms, above the 50 ms target. At 78.47000° E, 17.41000° N the measured altitude changed from 2,343 m at zoom 15 to 1,171 m at zoom 16, then 586 m after pitching to 60°. A −45° bearing displayed 315°. Resizing to 1100 × 640 changed the last altitude to 443 m.
+
+The HITEC City profile in Cinematic with 08:30 IST shadows and 229 simulated journeys averaged 15.3 fps over 90 intervals using CPU-based Vulkan SwiftShader. The last frame had 154 draws and 123,109 submitted triangles. No main-thread long tasks appeared in the settled sample. Hardware laptop and phone frame targets remain unverified. Touch checks used browser emulation. The ten-minute test in Phase 6 predates these HUD changes.
+
+### New files in Phase 7
+
+- `src/data/overview.mjs` produces the two assets listed above.
+- `src/ui/hud.ts`, `src/ui/hud.css`, `src/ui/minimap.ts`, `src/ui/sheet.ts` and `src/ui/intro.ts` handle the instruments and responsive controls.
+- `src/ui/share.ts`, `src/ui/feedback.ts`, `src/utils/view.ts`, `src/utils/overview.mjs`, `src/utils/tile.ts` and `src/workers/selection.ts` handle state, status, projection and selection lookup.
+- `test/hud.test.mjs` checks coordinate inversion, altitude scaling, real snapshot records, simulated paths, link round trips and malformed inputs.
 
 ## Phase 6 analysis tools
 
@@ -67,7 +128,7 @@ This uses Node worker threads to measure the same pathfinding and field code on 
 
 In a browser, open Route or Reach, wait for the network loading message to disappear, then place the points. The result shows the elapsed time from dispatch through worker messaging, excluding the next WebGL paint. The analysis panel exposes `data-response`, `data-compute` and `data-load` in milliseconds. Load time includes waiting for the worker's cached data promise. Results that include significant loading time are marked. To test cold loading use a new tab with caching disabled.
 
-### Phase 6 measurements
+### Historical Phase 6 measurements (commit 31e523a)
 
 The production build measured **246,138 bytes** of gzipped initial main-thread JavaScript, including MapLibre. The startup workers add 132,312 bytes for a combined 378,450 bytes. The 250,000-byte limit passes under the project's main-thread accounting. Counting all startup workers together exceeds that figure. Deferred controls measured 15,220 bytes, Three.js and visual passes 145,665 bytes and the analysis worker 7,583 bytes. These figures exclude the graph and other static data.
 
@@ -168,7 +229,7 @@ npm run size
 npm run data:verify
 ```
 
-The build runs the tests, strict TypeScript checks and bundle size check. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. The controls load after the first map frame and the 3D engine starts after the native map loads. The size check lists both deferred chunks and the on-demand building, search and analysis workers separately.
+The build runs the tests, strict TypeScript checks and bundle size check. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. The controls load after the first map frame and the 3D engine starts after the native map loads. The size check lists deferred controls, visual layers and the on-demand building, search, selection and analysis workers separately.
 
 In developer tools, verify that requests for `data/city.pmtiles` return HTTP 206. With buildings enabled at zoom 13 or higher, `data/buildings.pmtiles` should also return HTTP 206 after the native map loads. The driving network loads when you open Route or Reach in Drive mode or enable traffic. The Performance API exposes `hyd:map` for the rendered center and at least 60% of the requested tiles, and `hyd:complete` for MapLibre's initial load event. The opening fade takes up to 150 ms. The first custom render sets `hyd:visuals`. The most recent effect starts at `hyd:reveal` and ends on the first crisp frame at `hyd:settled`. Test frame pacing and long tasks on hardware-accelerated devices. A software WebGL session cannot certify the laptop or phone budgets.
 
@@ -336,7 +397,7 @@ npm run data:verify
 ```
 
 - **`data:fetch`** downloads the dated [India PBF from Geofabrik](https://download.geofabrik.de/asia/india/india-261201.osm.pbf) and [Overture 2026-12-16.0 STAC index](https://stac.overturemaps.org/2026-12-16.0/collections.parquet). DuckDB selects the building partitions whose extents intersect Hyderabad. Node retrieves the selected public GeoParquet file over HTTPS. DuckDB filters row groups, repairs invalid polygons, intersects boundary footprints with the box and writes `work/hyderabad.parquet`. Input files are pinned in `src/config.mjs`. Downloads resume via HTTP ranges and cached files are rechecked.
-- **`data:generate`** requires the fetched inputs. It runs osmium's smart extract with complete ways and multipolygons, then exports filtered GeoJSON sequences. Node assigns zoom priorities and builds the graph before simplification. DuckDB computes point-on-surface positions for area POIs and joins the building sources. Tippecanoe produces both archives, including the final bbox clip of complete OSM ways. The verifier runs before `data/snapshot/` is replaced. The final steps regenerate `data/areas.geojson` and `data/visual.bin` from the original OSM geometry. Single interior anchors prevent duplicate lake and park labels at tile edges. To rebuild the mesh alone with an existing `work/city.geojsonl`, run `node src/data/mesh.mjs`. Recompile it when changing the bounds, class ordering, major roads, metro classes, miter limit, pier spacing or ramp length. The final detail compiler also writes `data/sites.geojson` and `data/platforms.json`. The former contains 21 named OSM polygon anchors selected from landmark and technology park candidates. The latter includes track alignments and duplicate station IDs. Regenerate these two files with `node --env-file-if-exists=.env src/data/details.mjs` using the intermediate OSM, city and point GeoJSON sequences. The interaction compiler generates the four files listed in Phase 5. The analysis compiler writes the three additional assets listed in Phase 6. Commit all eleven derived assets alongside the snapshot directory with configuration changes.
+- **`data:generate`** requires the fetched inputs. It runs osmium's smart extract with complete ways and multipolygons, then exports filtered GeoJSON sequences. Node assigns zoom priorities and builds the graph before simplification. DuckDB computes point-on-surface positions for area POIs and joins the building sources. Tippecanoe produces both archives, including the final bbox clip of complete OSM ways. The verifier runs before `data/snapshot/` is replaced. The final steps regenerate `data/areas.geojson` and `data/visual.bin` from the original OSM geometry. Single interior anchors prevent duplicate lake and park labels at tile edges. To rebuild the mesh alone with an existing `work/city.geojsonl`, run `node src/data/mesh.mjs`. Recompile it when changing the bounds, class ordering, major roads, metro classes, miter limit, pier spacing or ramp length. The final detail compiler also writes `data/sites.geojson` and `data/platforms.json`. The former contains 21 named OSM polygon anchors selected from landmark and technology park candidates. The latter includes track alignments and duplicate station IDs. Regenerate these two files with `node --env-file-if-exists=.env src/data/details.mjs` using the intermediate OSM, city and point GeoJSON sequences. The interaction compiler generates the four files listed in Phase 5. The analysis compiler writes the three additional assets listed in Phase 6. The overview compiler produces the two assets listed in Phase 7. Commit all thirteen derived assets alongside the snapshot directory with configuration changes.
 - **`data:refresh`** runs fetch, generation and build in order. It reuses the pinned cache. Changing the snapshot date is an explicit configuration change. Retain raw inputs for archival work because providers rotate old releases. Tool versions, input dates and checksums matter. Parallel geometry processing or a different tool version may change byte ordering.
 - **`build`** assembles and validates deployable files from the committed parts. **`data:verify`** performs the full structural checks on those assembled files.
 
@@ -398,7 +459,7 @@ Each edge connects consecutive unsimplified way nodes. Shared OSM IDs create jun
 
 ## Static hosting
 
-Upload the whole `dist/` directory to a static origin. Keep `index.html`, the `assets/` and `data/` directories, and the license files together. Serve JavaScript and worker files with a JavaScript MIME type. Enable gzip or Brotli for JavaScript, CSS, JSON and GeoJSON. If hosting the data separately, keep all four data files under a common versioned prefix and update the archive URL in `src/main.ts` and `analysis.graph.driveFile` in `src/config.mjs`. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Serve all `assets/*.bin` files verbatim as `application/octet-stream` without a Content-Encoding header. The client unpacks internal gzip streams. Byte-range support must include `assets/street-pages-*.bin`. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
+Upload the whole `dist/` directory to a static origin. Keep `index.html`, the `assets/` and `data/` directories, and the license files together. Serve JavaScript and worker files with a JavaScript MIME type. Enable gzip or Brotli for JavaScript, CSS, JSON and GeoJSON. If hosting the data separately, keep all four data files under a common versioned prefix and update `hud.cityArchive`, `detail.blocks.archive` and `analysis.graph.driveFile` in `src/config.mjs`. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Serve all `assets/*.bin` files verbatim as `application/octet-stream` without a Content-Encoding header. The client unpacks internal gzip streams. Byte-range support must include `assets/street-pages-*.bin`. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
 
 Replace the example origin with the deployment directory.
 

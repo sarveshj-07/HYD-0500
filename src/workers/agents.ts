@@ -5,7 +5,7 @@ import type {Network} from './network'
 const cfg=analysis.simulation
 // Each instance represents a time interval of one journey. Interpolating
 // between adjacent graph nodes on the GPU avoids a CPU update per frame.
-export function journeys(drive:Network,walk:Network,bounds:Bounds,limit:number):Agents {
+export function journeys(drive:Network,walk:Network,bounds:Bounds,limit:number,random=Math.random):Agents {
   const paths:number[]=[]
   function sample(g:Network,count:number) {
     const candidates:number[]=[]
@@ -17,12 +17,12 @@ export function journeys(drive:Network,walk:Network,bounds:Bounds,limit:number):
     if(!candidates.length) return 0
     let total=0
     for(let i=0;i<count;i++) {
-      let u=candidates[Math.floor(Math.random()*candidates.length)]!,prev=-1,elapsed=0
-      const phase=Math.random()*cfg.period
+      let u=candidates[Math.floor(random()*candidates.length)]!,prev=-1,elapsed=0
+      const phase=random()*cfg.period
       for(let n=0;n<cfg.maxSegments && elapsed<cfg.period;n++) {
         let chosen=-1,options=0
         for(let a=head[u]!;a>=0;a=next[a]!) {
-          if(speed[a] && to[a]!==prev && Math.random()*++options<1) chosen=a
+          if(speed[a] && to[a]!==prev && random()*++options<1) chosen=a
         }
         if(chosen<0) for(let a=head[u]!;a>=0;a=next[a]!) if(speed[a]) {chosen=a;break}
         if(chosen<0) break

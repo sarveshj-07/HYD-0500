@@ -1,3 +1,4 @@
+import type {PickRef,Overlay} from '../utils/view'
 import type {Location} from './features'
 
 export type Mode='walk'|'drive'|'metro'
@@ -25,6 +26,9 @@ export type Result={id:number,answer:Answer,load:number,compute:number}
 
 export type Solar={minutes:number,altitude:number,azimuth:number,day:number,density:number}
 export type Scene={
+  selection?:PickRef
+  job?:Overlay
+  opening?:number
   capture?:(point:Location)=>void
   solar:Solar
   overlay?:Extract<Answer,{type:'route'|'reach'|'query'}>

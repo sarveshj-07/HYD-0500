@@ -1,6 +1,9 @@
 import type {Map as CityMap,MapMouseEvent} from 'maplibre-gl'
 import type {BufferGeometry,Matrix4} from 'three'
-import {interaction as cfg} from '../config.mjs'
+import type {Lookup} from '../workers/selection'
+import type {PickRef} from '../utils/view'
+import {status,clearStatus} from '../ui/feedback'
+import {interaction as cfg,hud,detail,zoom} from '../config.mjs'
 import {platforms} from '../../data/platforms.json'
 import {featureName,type Directory} from '../core/features'
 import {setupCard,mark,position} from '../ui/card'
@@ -27,6 +30,42 @@ export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:M
   let preview:BufferGeometry|undefined,pinned:BufferGeometry|undefined
   let pending:AbortController|undefined,timer=0
   const width=()=>canvas.width/map.getPixelRatio(),height=()=>canvas.height/map.getPixelRatio()
+  const street=element('street-status')
+  const visible=(kind:Hit['kind'])=>details.active[({road:'roads',building:'blocks',station:'rail',poi:'poi'} as const)[kind]]
+  let lookup:Worker|undefined,timeout=0
+  function cancelLookup() {
+    clearTimeout(timeout)
+    lookup?.terminate()
+    lookup=undefined
+    clearStatus('selection')
+  }
+  function restore(ref:PickRef) {
+    const done=({tags,error}:Lookup)=>{
+      cancelLookup()
+      if(!tags || !visible(ref.kind)) {
+        // Keep a recoverable lookup in the URL when data is temporarily offline.
+        if(!error) {
+          details.scene.selection=undefined
+          document.dispatchEvent(new Event('hyd:view'))
+        }
+        status('selection',error?'Selected feature unavailable. Reload the shared link to retry.':
+          'This feature is missing or its layer is hidden.',error?'error':'empty')
+        return
+      }
+      select({kind:ref.kind,id:ref.id,center:ref.center,tags,z:0},false,ref)
+    }
+    const tags=ref.kind==='station'?directory.stations[ref.id]:ref.kind==='road'?directory.decks[ref.id]:undefined
+    if(tags) {done({tags});return}
+    status('selection','Finding shared feature…')
+    try {
+      lookup=new Worker(new URL('../workers/selection.ts',import.meta.url),{type:'module',name:'hyd-selection'})
+      lookup.onmessage=({data}:MessageEvent<Lookup>)=>done(data)
+      lookup.onerror=()=>done({error:true})
+      timeout=window.setTimeout(()=>done({error:true}),hud.requestMs)
+      const url=new URL(ref.kind==='building'?detail.blocks.archive:hud.cityArchive,document.baseURI).href
+      lookup.postMessage({ref,url})
+    } catch {done({error:true})}
+  }
   const showCard=setupCard(map,()=>select(),signal)
   const pointFeature=(f?:Hit)=>f?.kind==='poi' || f?.kind==='station'?f.center:undefined
   function markers() {
@@ -83,31 +122,43 @@ export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:M
       position(tip,point.x,point.y)
     },cfg.hoverMs)
   }
-  function select(hit?:Hit,keys=false) {
+  function select(hit?:Hit,keys=false,ref?:PickRef) {
+    cancelLookup()
+    street.hidden=true
     resetHover()
     pending?.abort()
     pinned?.dispose()
     selected=hit
+    details.scene.selection=ref??(hit?{kind:hit.kind,id:hit.id,center:hit.center,
+      tileZoom:Math.min(zoom.max,Math.max(zoom.min,Math.floor(map.getZoom())))}:undefined)
+    document.dispatchEvent(new Event('hyd:view'))
     pinned=hit?.kind==='road'?paths.fragment(hit):undefined
     showCard(hit,keys)
     update()
     if(hit?.kind!=='road') return
+    street.hidden=false
+    street.textContent='Loading the full street…'
     const load=pending=new AbortController()
     paths.full(hit.id,load.signal).then(shape=>{
-      if(load.signal.aborted || !shape) {shape?.dispose();return}
+      if(load.signal.aborted) {shape?.dispose();return}
+      if(!shape) {street.textContent='No additional street segments.';return}
+      street.hidden=true
       pinned?.dispose()
       pinned=shape
       update()
     }).catch(error=>{
       if(load.signal.aborted) return
       console.error(error)
-      element('notice').textContent='Full street unavailable. Showing the picked segment.'
+      street.textContent='Full street unavailable. Select the road again to retry.'
     })
   }
   function click(e:MapMouseEvent) {
     if(details.scene.capture) return
     const touch=matchMedia('(pointer: coarse)').matches
-    select(pick(e.point,touch))
+    const hit=pick(e.point,touch)
+    if(!hit && !selected) status('pick','No mapped feature here. Try a street or zoom in.','empty')
+    else clearStatus('pick')
+    select(hit)
   }
   function hover(e:MapMouseEvent) {
     if(!details.scene.capture && !map.isMoving() && !e.originalEvent.buttons) inspect(e.point)
@@ -146,11 +197,12 @@ export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:M
       hideCursor()
     }
   },{signal})
-  document.addEventListener('hyd:tool',()=>{hideCursor();if(selected) select()},{signal})
+  document.addEventListener('hyd:tool',()=>{hideCursor();if(selected || lookup) select()},{signal})
   element('layers-panel').addEventListener('hyd:layers',()=>{
     resetHover()
-    if(selected && !details.active[({road:'roads',building:'blocks',station:'rail',poi:'poi'} as const)[selected.kind]]) select()
+    if(selected && !visible(selected.kind)) select()
   },{signal})
+  if(details.scene.selection) restore(details.scene.selection)
   map.on('mousemove',hover)
   map.on('click',click)
   map.on('mouseout',resetHover)
@@ -160,6 +212,7 @@ export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:M
   return {shapes,buildings,platformRanges,dispose() {
     clearTimeout(timer)
     events.abort()
+    cancelLookup()
     pending?.abort()
     map.off('mousemove',hover)
     map.off('click',click)

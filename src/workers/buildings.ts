@@ -1,3 +1,4 @@
+import {hud} from '../config.mjs'
 import {PMTiles} from 'pmtiles'
 import {buildTile,type Tile,type Payload} from './footprints'
 
@@ -15,7 +16,7 @@ self.onmessage=async({data}:MessageEvent<Request>)=>{
   const controller=new AbortController()
   pending.set(key,controller)
   try {
-    const entry=await archive.getZxy(tile.z,tile.x,tile.y,controller.signal)
+    const entry=await archive.getZxy(tile.z,tile.x,tile.y,AbortSignal.any([controller.signal,AbortSignal.timeout(hud.requestMs)]))
     if(controller.signal.aborted) return
     const payload=buildTile(tile,new Uint8Array(entry?.data??new ArrayBuffer(0)))
     self.postMessage({key,payload} satisfies Result,{transfer:[payload.vertices.buffer,payload.indices.buffer]})

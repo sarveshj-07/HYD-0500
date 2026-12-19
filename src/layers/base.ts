@@ -28,11 +28,11 @@ function roadWidth():Expr {
   ])]
 }
 export function roadOpacity():Expr {return roadClass(road=>road.opacity)}
-function roadLayers():LayerSpecification[] {
+function roadLayers(gain:number):LayerSpecification[] {
   const road = {source,'source-layer':'roads',type:'line',layout:lineLayout} as const
   return [
     {...road,id:'roads',layout:{...lineLayout,'line-sort-key':roadClass(road=>road.width[1])},
-      paint:{'line-color':roadClass(road=>p[road.name]),'line-opacity':roadOpacity(),
+      paint:{'line-color':roadClass(road=>p[road.name]),'line-opacity':['*',gain,roadOpacity()],
         'line-width':roadWidth()}}
   ]
 }
@@ -83,7 +83,7 @@ function labels():LayerSpecification[] {
   ]
 }
 
-export function baseStyle(url:string):StyleSpecification {
+export function baseStyle(url:string,gain=1):StyleSpecification {
   return {
     version:8,transition:{duration:0,delay:0},
     sources:{sites:{type:'geojson',data:sites},anchors:{type:'geojson',data:areaPoints},[source]:{type:'vector',url:'pmtiles://'+url}},
@@ -98,7 +98,7 @@ export function baseStyle(url:string):StyleSpecification {
         paint:{'line-color':p.water,'line-width':width(s.river)}},
       {id:'streams',source,'source-layer':'water',type:'line',filter:['all',lines,['!=',['get','waterway'],'river']],
         paint:{'line-color':p.water,'line-width':width(s.stream)}},
-      ...roadLayers(),...railLayers(),...labels()
+      ...roadLayers(gain),...railLayers(),...labels()
     ]
   }
 }

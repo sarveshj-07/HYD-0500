@@ -1,6 +1,7 @@
 import type {Map as CityMap} from 'maplibre-gl'
 import type {Location,Origin} from '../core/features'
-import type {Criteria,Job,Mode} from '../core/analysis'
+import type {Overlay,View} from '../utils/view'
+import type {Criteria,Mode} from '../core/analysis'
 import {analysis as cfg,detail} from '../config.mjs'
 import {compute} from '../core/compute'
 import {geographic} from '../utils/space.mjs'
@@ -23,11 +24,11 @@ function duration(seconds:number) {
   const minutes=Math.max(1,Math.round(seconds/60))
   return (minutes>=60?Math.floor(minutes/60)+' h ':'')+minutes%60+' min'
 }
-export function setupAnalysis(map:CityMap,details:ReturnType<typeof setupDetails>,signal:AbortSignal) {
+export function setupAnalysis(map:CityMap,details:ReturnType<typeof setupDetails>,signal:AbortSignal,view:View) {
   const root=element('analysis'),client=compute(signal),scene=details.scene
   root.innerHTML=template
   root.hidden=false
-  setupTime(map,details,client,signal)
+  setupTime(map,details,client,signal,view)
   const body=element('analysis-body'),content=element('tool-content'),help=element('travel-help')
   const result=element('analysis-result'),summary=element('analysis-summary'),timing=element('analysis-timing')
   const fold=button('collapse-analysis'),center=button('use-center'),fit=button('fit-result')
@@ -52,16 +53,29 @@ export function setupAnalysis(map:CityMap,details:ReturnType<typeof setupDetails
     fold.setAttribute('aria-label',fold.title)
   }
   fold.onclick=()=>collapse(!content.hidden)
+  const retry=button('retry-analysis')
   function status(text:string,meta='',canFit=false) {
+    retry.hidden=true
     summary.hidden=!text
     result.textContent=text
     timing.textContent=meta
     fit.hidden=!canFit
   }
   function clear() {
+    root.setAttribute('aria-busy','false')
     client.cancel('map')
+    if(scene.job) {scene.job=undefined;document.dispatchEvent(new Event('hyd:view'))}
     if(scene.overlay) {scene.overlay=undefined;map.triggerRepaint()}
     status('')
+  }
+  function failure(message:string) {
+    status(message)
+    retry.hidden=false
+    retry.onclick=()=>{
+      const job=scene.job
+      if(job) run(job)
+      else {status('');warm()}
+    }
   }
   function warm() {
     root.dataset.network='loading'
@@ -70,15 +84,24 @@ export function setupAnalysis(map:CityMap,details:ReturnType<typeof setupDetails
       element('network-status').hidden=true
       if(answer.type==='error') {
         root.dataset.network='error'
-        status(answer.message)
+        failure(answer.message)
       } else root.dataset.network='ready'
     })
   }
-  function run(job:Job) {
+  function run(job:Overlay) {
     clear()
+    scene.job=job
+    document.dispatchEvent(new Event('hyd:view'))
+    root.setAttribute('aria-busy','true')
     status(job.type==='query'?'Searching Hyderabad…':root.dataset.network==='loading'?'Loading street network…':'Calculating…')
     client.send('map',job,({answer,compute,load},elapsed)=>{
-      if(answer.type==='error') {status(answer.message);return}
+      root.setAttribute('aria-busy','false')
+      if(answer.type==='error') {
+        if(/load|unavailable|worker|timed out|fetch|network error/i.test(answer.message)) failure(answer.message)
+        else status(answer.message)
+        return
+      }
+      if(job.type!=='query') root.dataset.network='ready'
       if(answer.type==='prepare' || answer.type==='agents') return
       scene.overlay=answer
       // Time includes queueing, worker processing and transfer to the UI.
@@ -96,8 +119,9 @@ export function setupAnalysis(map:CityMap,details:ReturnType<typeof setupDetails
         status(answer.visited.toLocaleString('en-US')+' street nodes','Within '+cfg.field.minutes[2]+' min · '+metric,true)
         refresh()
       } else {
-        status(answer.count.toLocaleString('en-US')+(answer.count===1?' match':' matches'),'Citywide · '+metric)
+        status(!answer.count?'0 matches. Adjust your filters.':answer.count.toLocaleString('en-US')+(answer.count===1?' match':' matches'),'Citywide · '+metric)
       }
+      document.dispatchEvent(new Event('hyd:view'))
       map.triggerRepaint()
     })
   }
@@ -247,6 +271,27 @@ export function setupAnalysis(map:CityMap,details:ReturnType<typeof setupDetails
       else refresh()
     }
     if(tool==='query') configure()
+  }
+  const saved=view.overlay
+  if(saved?.type==='query') {
+    open('query')
+    const c=saved.criteria
+    kind.value=c.type
+    if(c.type==='near') {
+      select('category').value=c.from
+      select('near').value=c.near
+      select('radius').value=String(c.distance)
+    } else if(c.type==='lanes') select('lanes').value=String(c.min)
+    configure()
+    run(saved)
+  } else if(saved) {
+    mode=saved.mode
+    open(saved.type)
+    if(saved.type==='route') {fastest=saved.fastest;points.push(...saved.points)}
+    else points.push(saved.center)
+    editing=points.length
+    refresh();calculate()
+    if(compact()) collapse(true)
   }
   function close() {
     if(!current) return

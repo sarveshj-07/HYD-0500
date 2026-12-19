@@ -1,3 +1,4 @@
+import {recordsInLayer} from '../utils/tile.ts'
 import {ShapeUtils,Vector2} from 'three'
 import {Cursor} from '../utils/protobuf.mjs'
 import {insert} from '../utils/spatial.mjs'
@@ -6,24 +7,11 @@ import {detail,zoom,interaction} from '../config.mjs'
 import {origin,metresPerWorld} from '../utils/space.mjs'
 
 const c=detail.blocks
-const decoder=new TextDecoder()
 type Ring=Vector2[]
 export type Tile={z:number,x:number,y:number}
 type RecordRange={first:number,count:number,id:number,tags:Attributes}
 export type Payload={records:RecordRange[],grid:Map<number,number[]>,byId:Map<number,RecordRange[]>,vertices:Float32Array,indices:Uint32Array,footprints:number,maxHeight:number}
 
-function value(bytes:Uint8Array) {
-  const cursor=new Cursor(bytes)
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
-  switch(cursor.number()>>3) {
-    case 1: return decoder.decode(cursor.block())
-    case 2: return view.getFloat32(cursor.pos,true)
-    case 3: return view.getFloat64(cursor.pos,true)
-    case 4: case 5: return cursor.number()
-    case 6: return signed(cursor.number())
-    default:return NaN
-  }
-}
 function signed(n:number) {return (n>>>1)^-(n&1)}
 
 // MVT MoveTo and LineTo deltas span all rings of a feature. In tile coordinates
@@ -162,44 +150,10 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
     maxHeight=Math.max(maxHeight,height)
   }
 
-  // Parse only the building layer, card attributes and polygon commands.
-  const tile=new Cursor(bytes)
-  while(!tile.done) {
-    const field=tile.number()
-    if(field!==26) {tile.skip(field&7); continue}
-    const layer=new Cursor(tile.block())
-    let name='',extent=4096
-    const keys:string[]=[],values:(string|number)[]=[],features:Uint8Array[]=[]
-    while(!layer.done) {
-      const tag=layer.number()
-      if(tag===10) name=decoder.decode(layer.block())
-      else if(tag===18) features.push(layer.block())
-      else if(tag===26) keys.push(decoder.decode(layer.block()))
-      else if(tag===34) values.push(value(layer.block()))
-      else if(tag===40) extent=layer.number()
-      else layer.skip(tag&7)
-    }
-    if(name!=='buildings') continue
-    for(const bytes of features) {
-      const feature=new Cursor(bytes)
-      const attrs:Attributes={}
-      let id=0,path:Uint8Array|undefined
-      while(!feature.done) {
-        const tag=feature.number()
-        if(tag===8) id=feature.number()
-        else if(tag===18) {
-          const tags=new Cursor(feature.block())
-          while(!tags.done) {
-            const key=tags.number(),index=tags.number()
-            attrs[keys[key]!]=values[index]!
-          }
-        } else if(tag===34) path=feature.block()
-        else feature.skip(tag&7)
-      }
-      const height=Number(attrs.height)
-      if(path && Number.isFinite(height) && height>=c.minHeight)
-        for(const polygon of polygons(path)) extrude(polygon,extent,height,id,attrs)
-    }
+  for(const {id,attrs,path,extent} of recordsInLayer(bytes,'buildings')) {
+    const height=Number(attrs.height)
+    if(Number.isFinite(height) && height>=c.minHeight)
+      for(const polygon of polygons(path)) extrude(polygon,extent,height,id,attrs)
   }
   return {records,grid,byId,vertices:new Float32Array(v),indices:new Uint32Array(idx),footprints,maxHeight}
 }
