@@ -1,13 +1,13 @@
 {
   "name": "hyd-0500",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.18.0"
   },
   "scripts": {
-    "build": "npm test && tsc --noEmit && vite build && node scripts/budget.mjs && node src/data/release.mjs build",
+    "build": "npm test && tsc --noEmit && vite build && node src/data/release.mjs build && node scripts/compress.mjs && node scripts/budget.mjs",
     "test": "node --test test/*.test.mjs",
     "data:fetch": "node --env-file-if-exists=.env src/data/sources.mjs",
     "data:generate": "node --env-file-if-exists=.env src/data/generate.mjs && node --env-file-if-exists=.env src/data/area-labels.mjs && node src/data/mesh.mjs && node --env-file-if-exists=.env src/data/details.mjs && node src/data/interaction.mjs && node --env-file-if-exists=.env src/data/analysis.mjs && node src/data/overview.mjs",
@@ -18,7 +18,8 @@
     "preview": "vite preview",
     "size": "node scripts/budget.mjs",
     "typecheck": "tsc --noEmit",
-    "benchmark": "node scripts/benchmark.mjs"
+    "benchmark": "node scripts/benchmark.mjs",
+    "profile": "node scripts/profile.mjs"
   },
   "dependencies": {
     "maplibre-gl": "5.24.2",

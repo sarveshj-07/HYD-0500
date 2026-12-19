@@ -1,3 +1,4 @@
+import {setupQuality} from '../core/quality'
 import type {Map as CityMap} from 'maplibre-gl'
 import type {View} from '../utils/view'
 import {status,clearStatus} from './feedback'
@@ -15,7 +16,7 @@ const n=detail.names
 const icon=(id:string)=>'<i class="key-icon" style="background-position-x:var(--icon-'+id+')"></i>'
 const swatch=(id:string)=>'<i class="sample '+id+'"></i>'
 
-export function setupDetails(map:CityMap,view:View,opening:boolean) {
+export function setupDetails(map:CityMap,view:View,opening:boolean,signal:AbortSignal) {
   const scene:Scene={solar:sunlight(localMinute()),playing:!matchMedia('(prefers-reduced-motion: reduce)').matches,alpha:1}
   scene.selection=view.selection
   const active={roads:true,rail:true,blocks:true,water:true,parks:true,poi:true,labels:true}
@@ -36,7 +37,8 @@ export function setupDetails(map:CityMap,view:View,opening:boolean) {
   reduced.addEventListener('change',resize)
   element('credits').onclick=()=>element<HTMLDialogElement>('sources').showModal()
   const presets=Object.entries(interaction.presets)
-  drawer.innerHTML='<div id="presets" role="group" aria-label="Layer presets">'+presets.map(([label])=>
+  drawer.innerHTML='<label class="lighting"><span>Quality<span id="quality-live"></span></span><select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option></select></label>'+
+    '<div id="presets" role="group" aria-label="Layer presets">'+presets.map(([label])=>
     '<button aria-pressed="false">'+label+'</button>').join('')+'</div>'+
     groups.map(key=>`<div class="layer-row"><label class="layer-option">${swatch(key)}${titles[key]}
     <input id="show-${key}" type="checkbox" role="switch" checked></label>
@@ -45,6 +47,7 @@ export function setupDetails(map:CityMap,view:View,opening:boolean) {
     `<div class="layer-row"><label class="layer-option">${swatch('roads')}Simulated traffic<input id="show-traffic" type="checkbox" role="switch"></label>
     <div class="opacity"><input id="alpha-traffic" type="range" min="0" max="100" value="100" aria-label="Simulated traffic opacity" disabled><span id="value-traffic">100%</span></div></div>
     <label class="lighting">Windows<select id="windows" aria-label="Building window lighting"><option value="auto">Auto · IST</option><option value="day">Day</option><option value="night">Night</option></select></label>`
+  const quality=setupQuality(map,signal)
   info.innerHTML=`<h2>Building layer</h2><dl>${['Detail','Tiles','Footprints','Draw calls','Triangles','Windows'].map(
     (label,i)=>'<div><dt>'+label+'</dt><dd id="metric-'+i+'">—</dd></div>').join('')}</dl>
     <p>Most heights are estimated from the building type. Platform markers and lit windows are schematic.</p>`
@@ -219,7 +222,7 @@ export function setupDetails(map:CityMap,view:View,opening:boolean) {
     status('building-error',loading.textContent,'error')
     legendRows()
   }
-  let lastSummary='',buildingPending=false
+  let lastSummary='',buildingPending=false,metricsTimer=0
   const formatter=new Intl.NumberFormat('en-US')
   function metrics(values:Metrics,submitted?:Submitted,force=false) {
     if(buildingPending!==Boolean(values.waiting)) {
@@ -230,8 +233,14 @@ export function setupDetails(map:CityMap,view:View,opening:boolean) {
     previous=values
     previousFrame=submitted
     if(info.hidden || element('info-panel').hidden) return
-    const settling=map.isMoving() || values.waiting>0
-    if(!force && settling && performance.now()-last<detail.ui.updateMs) return
+    const remaining=detail.ui.updateMs-(performance.now()-last)
+    if(!force && remaining>0) {
+      // Flush the last sample even when the renderer goes idle mid-interval.
+      if(!metricsTimer) metricsTimer=window.setTimeout(()=>{metricsTimer=0;showInfo()},remaining)
+      return
+    }
+    clearTimeout(metricsTimer)
+    metricsTimer=0
     if(submitted) {
       if(all.hidden) all.hidden=false
       for(const [i,count] of [submitted.drawCalls,submitted.triangles].entries()) {
@@ -263,8 +272,9 @@ export function setupDetails(map:CityMap,view:View,opening:boolean) {
     cancelAnimationFrame(frame)
     apply(true)
   }
-  return {active,opacity,scene,revealRoads,get roadGain(){return roadGain},setTime,showTraffic,raise(){elevated=true;cancelAnimationFrame(frame);apply(true)},get night(){return lighting.value==='auto'?1-scene.solar.day:Number(night)},failure,metrics,dispose() {
+  return {quality,active,opacity,scene,revealRoads,get roadGain(){return roadGain},setTime,showTraffic,raise(){elevated=true;cancelAnimationFrame(frame);apply(true)},get night(){return lighting.value==='auto'?1-scene.solar.day:Number(night)},failure,metrics,dispose() {
     cancelAnimationFrame(frame)
+    clearTimeout(metricsTimer)
     element('info-button').removeEventListener('click',showInfo)
     map.off('zoom',legendRows)
     reduced.removeEventListener('change',resize)

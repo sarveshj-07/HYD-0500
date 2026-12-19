@@ -1,6 +1,7 @@
 import type {ExpressionSpecification as Expr,SymbolLayerSpecification as SymbolLayer} from 'maplibre-gl'
 import {detail,palette as p,zoom} from '../config.mjs'
-import {duplicates} from '../../data/platforms.json'
+// Only four station IDs are needed at startup. Platform shapes stay with 3D.
+declare const __HYD_DUPLICATES__:number[]
 import type {Sprite} from './atlas'
 
 const {names:n,sprite}=detail
@@ -44,7 +45,7 @@ export function markers():SymbolLayer[] {
       ['concat','poi-',['get','symbol']],name,n.landmark,p.text,n.landmarkZoom),
     marker('station-markers','rail',['all',['==',['geometry-type'],'Point'],
       ['in',['get','railway'],['literal',['station','halt','tram_stop']]],
-      ['!', ['in',['id'],['literal',duplicates]]],['any',metro,['>=',['zoom'],n.railIcon]]],['case',metro,0,1],
+      ['!', ['in',['id'],['literal',__HYD_DUPLICATES__]]],['any',metro,['>=',['zoom'],n.railIcon]]],['case',metro,0,1],
       ['case',metro,'poi-metro','poi-train'],text([n.metroName,n.railName],metro),
       n.station,p.railLight,n.metroIcon)
   ]

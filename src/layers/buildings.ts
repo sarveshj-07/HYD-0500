@@ -1,5 +1,6 @@
+import {timing} from '../core/telemetry'
 import type {Map as CityMap} from 'maplibre-gl'
-import {Box3,BufferAttribute,BufferGeometry,BackSide,Frustum,GLSL3,InterleavedBuffer,
+import {Box3,DynamicDrawUsage,BufferAttribute,BufferGeometry,BackSide,Frustum,GLSL3,InterleavedBuffer,
   InterleavedBufferAttribute,Mesh,RawShaderMaterial,type Camera,type WebGLRenderer} from 'three'
 import {candidates,intersection} from '../utils/spatial.mjs'
 import type {Feature,Ray} from '../core/features'
@@ -16,8 +17,8 @@ import {fade,rgb,uniform} from './shader'
 
 const cfg=detail.blocks
 type Job={key:string,tile:Tile,distance:number}
-type Cached={data:Payload,mesh?:Mesh,bytes:number,triangles:number,footprints:number,maxHeight:number}
-export type Metrics={tiles:number,footprints:number,triangles:number,drawCalls:number,waiting:number,lod:string}
+type Cached={data:Payload,mesh?:Mesh,bytes:number,indices:BufferAttribute,triangles:number,footprints:number,maxHeight:number}
+export type Metrics={bytes:number,tiles:number,footprints:number,triangles:number,drawCalls:number,waiting:number,lod:string}
 export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
   const light=analysis.sun
   const u={
@@ -35,19 +36,28 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     side:BackSide,glslVersion:GLSL3,depthTest:true,depthWrite:true,transparent:true,forceSinglePass:true})
   const shadows=new RawShaderMaterial({vertexShader:shadowVertex,fragmentShader:shadowFragment,uniforms:u,defines:{},
     side:BackSide,glslVersion:GLSL3,depthTest:false,depthWrite:false,transparent:true,forceSinglePass:true})
-  const cache=new Map<string,Cached>(),wanted=new Set<string>(),inFlight=new Set<string>()
+  const cache=new Map<string,Cached>(),wanted=new Set<string>(),inFlight=new Map<string,number>()
+  // Some edge tiles intersect the assumed 220 m prism, then fall outside
+  // when real heights arrive. Remember the rejected keys for this camera
+  // so each new worker result cannot request the same empty tiles again.
+  const outside=new Set<string>()
   const frustum=new Frustum(),box=new Box3()
-  const stats:Metrics={tiles:0,footprints:0,triangles:0,drawCalls:0,waiting:0,lod:'Off'}
+  const stats:Metrics={bytes:0,tiles:0,footprints:0,triangles:0,drawCalls:0,waiting:0,lod:'Off'}
   let worker:Worker|undefined,bytes=0,jobs:Job[]=[],dirty=true,broken=false
   const send=(request:Request)=>worker!.postMessage(request)
-  const changed=()=>{dirty=true}
+  const changed=()=>{dirty=true;outside.clear()}
   map.on('move',changed)
   function cacheEntry(data:Payload) {
     const {vertices,indices,footprints,maxHeight}=data
-    const entry:Cached={data,triangles:indices.length/3,footprints,maxHeight,bytes:vertices.byteLength+indices.byteLength+footprints*interaction.indexBytesPerRecord}
+    // Preserve source indices for picking. Repack only the visible triangles
+    // into one reusable draw buffer per tile when the camera changes.
+    const draw=new BufferAttribute(vertices.length/7<=65536?new Uint16Array(indices.length):new Uint32Array(indices.length),1)
+    draw.setUsage(DynamicDrawUsage)
+    const entry:Cached={data,indices:draw,triangles:0,footprints:0,maxHeight,
+      bytes:vertices.byteLength+indices.byteLength+data.bounds.byteLength+draw.array.byteLength+footprints*interaction.indexBytesPerRecord}
     if(indices.length) {
       const array=new InterleavedBuffer(vertices,7)
-      const geometry=new BufferGeometry().setIndex(new BufferAttribute(indices,1))
+      const geometry=new BufferGeometry().setIndex(draw)
         .setAttribute('position',new InterleavedBufferAttribute(array,3,0))
         .setAttribute('facade',new InterleavedBufferAttribute(array,4,3))
       entry.mesh=new Mesh(geometry,material)
@@ -58,7 +68,6 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
   }
   function prune() {
     for(const [key,tile] of cache) {
-      if(cache.size<=cfg.cacheTiles && bytes<=cfg.cacheBytes) break
       if(wanted.has(key)) continue
       cache.delete(key)
       bytes-=tile.bytes
@@ -75,6 +84,9 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     map.triggerRepaint()
   }
   function receive({data}:MessageEvent<Result>) {
+    const started=inFlight.get(data.key)
+    if(started===undefined) return
+    timing('Building',performance.now()-started)
     inFlight.delete(data.key)
     if('error' in data) {fail(data.error);return}
     if(wanted.has(data.key) && !cache.has(data.key)) {
@@ -82,7 +94,6 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
       cache.set(data.key,tile)
       dirty=true
       bytes+=tile.bytes
-      prune()
       map.triggerRepaint()
     }
     pump()
@@ -97,13 +108,13 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     }
     while(jobs.length && inFlight.size<cfg.concurrent) {
       const {key,tile}=jobs.pop()!
-      inFlight.add(key)
+      inFlight.set(key,performance.now())
       send({key,tile})
     }
   }
   function cover(z:number,active:boolean) {
     wanted.clear()
-    jobs=[]
+    jobs.length=0
     if(active) {
       frustum.setFromProjectionMatrix(camera.projectionMatrix)
       const view=map.getBounds(),n=2**z,span=metresPerWorld/n
@@ -117,24 +128,52 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
       const y0=Math.floor((north-pad)/span+origin[1]!*n),y1=Math.floor((south+pad)/span+origin[1]!*n)
       for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) {
         const key=z+'/'+x+'/'+y,entry=cache.get(key)
+        if(outside.has(key)) continue
         const left=(x-origin[0]!*n)*span,top=(y-origin[1]!*n)*span
         box.min.set(left,top,0)
         box.max.set(left+span,top+span,entry?.maxHeight??cfg.maxHeight)
-        if(!frustum.intersectsBox(box)) continue
+        if(!frustum.intersectsBox(box)) {if(entry) outside.add(key);continue}
         wanted.add(key)
-        if(entry) {cache.delete(key);cache.set(key,entry)}
-        else if(!inFlight.has(key)) jobs.push({key,tile:{x,y,z},distance:(left+span/2-cx)**2+(top+span/2-cy)**2})
+        if(!entry && !inFlight.has(key)) jobs.push({key,tile:{x,y,z},distance:(left+span/2-cx)**2+(top+span/2-cy)**2})
       }
       jobs.sort((a,b)=>b.distance-a.distance)
     }
-    for(const key of inFlight) if(!wanted.has(key)) {
+    for(const key of inFlight.keys()) if(!wanted.has(key)) {
       send({cancel:key})
       inFlight.delete(key)
     }
     prune()
     pump()
   }
-  let wasActive=false
+  function cull(entry:Cached,sx:number,sy:number) {
+    if(!entry.mesh) return
+    const {indices,records,bounds}=entry.data
+    const draw=entry.indices
+    let end=0,visible=0,changed=false
+    for(let i=0;i<records.length;i++) {
+      const record=records[i]!,k=i*5,h=bounds[k+4]!
+      // The conservative prism includes the facade and its ground shadow.
+      box.min.set(bounds[k]!+Math.min(0,h*sx),bounds[k+1]!+Math.min(0,h*sy),0)
+      box.max.set(bounds[k+2]!+Math.max(0,h*sx),bounds[k+3]!+Math.max(0,h*sy),h)
+      if(!frustum.intersectsBox(box)) {record.offset=-1;continue}
+      if(record.offset!==end) {
+        record.offset=end
+        changed=true
+        for(let j=0;j<record.count;j++) draw.array[end+j]=indices[record.first+j]!
+      }
+      end+=record.count
+      visible++
+    }
+    entry.triangles=end/3
+    entry.footprints=visible
+    entry.mesh.geometry.setDrawRange(0,end)
+    if(changed) {
+      draw.clearUpdateRanges()
+      draw.addUpdateRange(0,end)
+      draw.needsUpdate=true
+    }
+  }
+  let wasActive=false,lastX=0,lastY=0
   function pick(ray:Ray) {
     let best:Feature|undefined
     for(const key of wanted) {
@@ -149,16 +188,18 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     }
     return best
   }
-  function draw(renderer:WebGLRenderer,opacity:number,night:number,solar:Solar,highlights:Set<number>) {
+  function draw(renderer:WebGLRenderer,opacity:number,night:number,solar:Solar,highlights:Set<number>,shading:boolean) {
     const enabled=opacity>0
     u.opacity.value=opacity
     const level=map.getZoom(),z=Math.min(zoom.max,Math.floor(level))
     const active=enabled && !broken && z>=zoom.building
-    if(dirty || active!==wasActive) {
+    const refresh=dirty || active!==wasActive
+    if(refresh) {
       cover(z,active)
       wasActive=active
       dirty=false
     }
+    stats.bytes=bytes
     stats.lod=active?(z>=cfg.near?'Footprints':'Boxes'):'Off'
     stats.tiles=stats.drawCalls=stats.triangles=stats.footprints=stats.waiting=0
     if(!active) return
@@ -173,14 +214,20 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     u.sunlight.value[0]=sx*horizontal
     u.sunlight.value[1]=sy*horizontal
     u.sunlight.value[2]=light.roofAmbient+light.roofSun*Math.sin(alt)
-    if(level>=light.shadowZoom && solar.altitude>0) {
-      const slope=1/Math.tan(Math.max(light.minAltitude,solar.altitude)*Math.PI/180)
+    const shadow=shading && level>=light.shadowZoom && solar.altitude>0
+    const slope=shadow?1/Math.tan(Math.max(light.minAltitude,solar.altitude)*Math.PI/180):0
+    if(refresh || lastX!==-sx*slope || lastY!==-sy*slope) {
+      lastX=-sx*slope
+      lastY=-sy*slope
+      for(const tile of cache.values()) cull(tile,lastX,lastY)
+    }
+    if(shadow) {
       u.shadowVector.value[0]=-sx*slope;u.shadowVector.value[1]=-sy*slope
       u.darkness.value=light.shadowAlpha*opacity*Math.min(1,solar.altitude/light.minAltitude)
       // Draw all projections first, keeping the existing shared depth buffer.
       for(const key of wanted) {
         const tile=cache.get(key)
-        if(!tile?.mesh) continue
+        if(!tile?.mesh || !tile.triangles) continue
         tile.mesh.material=shadows
         renderer.render(tile.mesh,camera)
         tile.mesh.material=material
@@ -192,7 +239,7 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
       const tile=cache.get(key)
       if(!tile) {stats.waiting++;continue}
       stats.tiles++
-      if(!tile.mesh) continue
+      if(!tile.mesh || !tile.triangles) continue
       renderer.render(tile.mesh,camera)
       stats.drawCalls++
       stats.footprints+=tile.footprints
@@ -202,13 +249,14 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
         const ranges=tile.data.byId.get(id)
         if(!ranges) continue
         u.tintStrength.value=interaction.buildingTint
-        for(const {first,count} of ranges) {
+        for(const {offset:first,count} of ranges) {
+          if(first<0) continue
           tile.mesh.geometry.setDrawRange(first,count)
           renderer.render(tile.mesh,camera)
           stats.drawCalls++
           stats.triangles+=count/3
         }
-        tile.mesh.geometry.setDrawRange(0,Infinity)
+        tile.mesh.geometry.setDrawRange(0,tile.triangles*3)
         u.tintStrength.value=0
       }
     }
@@ -218,6 +266,7 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     worker?.terminate()
     for(const entry of cache.values()) entry.mesh?.geometry.dispose()
     cache.clear()
+    outside.clear()
     shadows.dispose()
     material.dispose()
   }}

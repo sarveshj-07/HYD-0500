@@ -1,4 +1,5 @@
-import {BufferAttribute,DataTexture,DoubleSide,GLSL3,InstancedBufferGeometry,InstancedInterleavedBuffer,
+import {JourneyPool} from './journeys'
+import {BufferAttribute,DynamicDrawUsage,DataTexture,DoubleSide,GLSL3,InstancedBufferGeometry,InstancedInterleavedBuffer,
   InterleavedBufferAttribute,LinearFilter,Mesh,RawShaderMaterial,RedFormat,type Camera,type WebGLRenderer} from 'three'
 import type {Scene} from '../core/analysis'
 import {analysis as cfg,palette} from '../config.mjs'
@@ -52,6 +53,8 @@ export function analysisLayers(scene:Scene,camera:Camera,viewport:{value:number[
     return m
   }
   let overlay:Scene['overlay'],agents:Scene['agents'],shape:Mesh|undefined,traffic:Mesh|undefined
+  let pool:JourneyPool|undefined
+  let stream:InstancedInterleavedBuffer|undefined
   let elapsed=0,last=0
   const veil=mesh('VEIL',plane([-1,-1,1,1]))
   function sync() {
@@ -72,20 +75,35 @@ export function analysisLayers(scene:Scene,camera:Camera,viewport:{value:number[
       else if(overlay?.type==='query' && overlay.centers.length) shape=mesh('DOTS',quad(overlay.centers,'DOTS'))
     }
     if(agents!==scene.agents) {
-      traffic?.geometry.dispose()
       agents=scene.agents
-      traffic=agents?.paths.length?mesh('AGENTS',quad(agents.paths,'AGENTS')):undefined
+      const count=agents?agents.cars+agents.people:0
+      if(count && (!pool || count>pool.capacity)) {
+        traffic?.geometry.dispose()
+        pool=new JourneyPool(Math.max(...s.counts,count))
+        const geometry=quad(pool.slots,'AGENTS')
+        stream=(geometry.getAttribute('segment') as InterleavedBufferAttribute).data as InstancedInterleavedBuffer
+        stream.setUsage(DynamicDrawUsage)
+        traffic=mesh('AGENTS',geometry)
+      }
+      pool?.assign(agents)
+      if(traffic) (traffic.geometry as InstancedBufferGeometry).instanceCount=pool!.count
     }
   }
   function draw(renderer:WebGLRenderer,cinematic:boolean,seconds:number) {
     sync()
-    const playing=Boolean(traffic && scene.playing && scene.alpha>0)
+    const moving=!!pool?.count && scene.alpha>0
+    const playing=moving && scene.playing
     if(playing) elapsed+=seconds-last
     last=seconds
     const flow=cinematic && overlay?.type==='route'
-    if(!shape && !traffic && !overlay) return false
+    if(!shape && !moving && !overlay) return false
     renderer.resetState()
-    if(traffic && scene.alpha>0) {
+    if(traffic && moving) {
+      if(pool!.update(elapsed)) {
+        stream!.clearUpdateRanges()
+        stream!.addUpdateRange(0,pool!.count*8)
+        stream!.needsUpdate=true
+      }
       u.clock.value=elapsed
       u.alpha.value=s.opacity*scene.alpha
       u.tint.value=car

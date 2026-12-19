@@ -23,7 +23,7 @@ export function setupInteractions(map:CityMap,signal:AbortSignal,opening?:AbortC
   element('controls-status').hidden=true
   setupHud(map,signal)
   setupSheet(signal)
-  const details=setupDetails(map,view,!!opening)
+  const details=setupDetails(map,view,!!opening,signal)
   setupAnalysis(map,details,signal,view)
   setupShare(map,details.scene,signal)
   const reveal=opening?intro(map,details,opening):undefined

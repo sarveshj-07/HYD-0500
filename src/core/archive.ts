@@ -1,3 +1,4 @@
+import {timing} from './telemetry'
 import type {AddProtocolAction} from 'maplibre-gl'
 import type {Request, Reply} from '../workers/messages'
 import {openArchiveWorker} from './lazy'
@@ -39,7 +40,7 @@ export function archiveProtocol(url:string) {
   const tile:AddProtocolAction = ({url,type}, {signal}) => new Promise((resolve,reject)=>{
     signal.throwIfAborted()
     connect()
-    const id = serial++
+    const id = serial++, sent=performance.now()
     const timeout=window.setTimeout(()=>{
       pending.delete(id)
       signal.removeEventListener('abort',cancel)
@@ -53,6 +54,7 @@ export function archiveProtocol(url:string) {
       reject(signal.reason)
     }
     pending.set(id,reply=>{
+      timing('City',performance.now()-sent)
       clearTimeout(timeout)
       pending.delete(id)
       signal.removeEventListener('abort',cancel)

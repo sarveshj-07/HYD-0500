@@ -9,8 +9,8 @@ import {origin,metresPerWorld} from '../utils/space.mjs'
 const c=detail.blocks
 type Ring=Vector2[]
 export type Tile={z:number,x:number,y:number}
-type RecordRange={first:number,count:number,id:number,tags:Attributes}
-export type Payload={records:RecordRange[],grid:Map<number,number[]>,byId:Map<number,RecordRange[]>,vertices:Float32Array,indices:Uint32Array,footprints:number,maxHeight:number}
+type RecordRange={first:number,count:number,id:number,tags:Attributes,offset:number}
+export type Payload={bounds:Float32Array,records:RecordRange[],grid:Map<number,number[]>,byId:Map<number,RecordRange[]>,vertices:Float32Array,indices:Uint32Array,footprints:number,maxHeight:number}
 
 function signed(n:number) {return (n>>>1)^-(n&1)}
 
@@ -89,7 +89,7 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
   const left=(x/world-origin[0]!)*metresPerWorld
   const top=(y/world-origin[1]!)*metresPerWorld
   const far=z<c.near, minArea=c.boxArea[z-zoom.building]??0
-  const v:number[]=[],idx:number[]=[]
+  const v:number[]=[],idx:number[]=[],bounds:number[]=[]
   let footprints=0,maxHeight=0
 
   const records:RecordRange[]=[],grid=new Map<number,number[]>(),byId=new Map<number,RecordRange[]>()
@@ -135,12 +135,13 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
         a=b
       }
     }
-    const record={id,first,count:idx.length-first,tags}
+    const record={id,first,count:idx.length-first,tags,offset:-1}
     let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity
     for(const p of roof) {
       const px=left+p.x*scale,py=top+p.y*scale
       x0=Math.min(x0,px);y0=Math.min(y0,py);x1=Math.max(x1,px);y1=Math.max(y1,py)
     }
+    bounds.push(x0,y0,x1,y1,height)
     insert(grid,interaction.cell,x0,y0,x1,y1,records.length)
     records.push(record)
     const ranges=byId.get(id)
@@ -155,5 +156,5 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
     if(Number.isFinite(height) && height>=c.minHeight)
       for(const polygon of polygons(path)) extrude(polygon,extent,height,id,attrs)
   }
-  return {records,grid,byId,vertices:new Float32Array(v),indices:new Uint32Array(idx),footprints,maxHeight}
+  return {records,grid,byId,bounds:new Float32Array(bounds),vertices:new Float32Array(v),indices:new Uint32Array(idx),footprints,maxHeight}
 }

@@ -1,6 +1,6 @@
 # HYD-0500 · Hyderabad
 
-Phase 7 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Both PMTiles archives are self-hosted. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
+Phase 8 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Both PMTiles archives are self-hosted. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
 
 ## Run the map
 
@@ -11,11 +11,73 @@ npm install && npm run build
 npm run preview
 ```
 
-Open the local URL printed by Vite. Use `npm run dev` for development with hot reload. It reassembles the snapshot before serving. Use HTTP even for local testing because PMTiles requires range requests.
+Open the local URL printed by Vite. Use `npm run dev` for development with hot reload. It reassembles the snapshot before serving. Use HTTP even for local testing because PMTiles requires range requests. When a reverse proxy preserves a custom Host header, export its exact trusted hostname in `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` before starting Vite. Keep host validation enabled.
 
 - Pan by dragging or using arrow keys while the map is focused. Scroll, pinch or use the + and − buttons to zoom. Right-drag vertically to pitch and horizontally to rotate. On touchscreens use two fingers. With the keyboard hold Shift while using the arrow keys.
 - The compass levels the view and points north. The target button or Home returns to the initial view near Hussain Sagar. Use ? for shortcuts. The status bar follows the camera. Layers changes the map contents and window lighting. Map info shows live rendering counts. Escape closes either drawer.
 - A progress screen covers initialization. A WebGL 2 failure displays recovery instructions. Reduced-motion preferences disable the reveal animation and camera button transitions. Screen width determines the initial longitude to keep the lake in view.
+
+## Phase 8 · Graphics, caching and profiling
+
+See [the measurements](PERFORMANCE.md) for the paired measurements, hardware limits and test conditions. The frame targets are 60 fps on a laptop and 30 on a phone. All quality thresholds, settings, delivery limits and benchmark camera coordinates live in `src/config.mjs`.
+
+### Quality and rendering
+
+Open **Layers → Quality** or press L and Tab to the selector. Auto shows its effective setting beside the label. The choice is local to this browser and is excluded from shared links. Clean and reduced motion still suppress cinematic animation at every quality. Animated routes and an explicitly running simulation can continue to use the renderer.
+
+| Setting | Linear display resolution | Simulated traffic budget | Shadows and Cinematic effects |
+| --- | ---: | ---: | --- |
+| High | 100% | 100% | Full-resolution projection, grid, haze, road pulses, water and reveal |
+| Medium | 86% | 65% | Reduced-resolution projection, road pulses and moving water |
+| Low | 72% | 35% | No projected shadows, full-screen passes, moving water or road pulses |
+
+The starting device pixel ratio is capped at 2 on desktop and 1.5 on compact or coarse-pointer displays. The engine projects shadows onto the shared framebuffer, so they use the same linear resolution as the map. Windows, labels, station platforms, roads, selection and route geometry stay available. Simulated counts also depend on hour, connected streets, CPU count and memory hints.
+
+Auto starts on High for desktop and Medium for compact screens. Each sample covers at least eight active frame intervals and 890 ms. Two consecutive windows over 113% of the frame budget lower quality one step. Five consecutive windows within 103.5% raise it one step. The tolerance accommodates vsync jitter. A pause or a gap over 360 ms resets the history. A static map resumes sampling on its next movement or animation. There is no synthetic rendering loop to test for headroom.
+
+- Tile workers merge walls and roofs. They return the source triangle ranges for picking and bounds for culling. A reusable 16- or 32-bit index buffer per visible tile contains just the buildings intersecting the camera frustum including their projected shadows. Exiting tiles drop both the mesh and its picking data. Shared shader materials and the global icon atlas live until renderer teardown. MapLibre manages its own bounded native cache.
+- The instanced traffic pass recycles one slot per journey. The current segment is copied only on an edge change. A single short-lived worker decodes the static road and water mesh and packs its culling bounds. Query, isochrone and simulation code load on demand in the analysis worker.
+- The build checks the pinned MapLibre source before applying the startup optimizations in `scripts/engine.mjs`. These avoid redundant canvas allocations and defer shader diagnostics and location lookups behind nonblocking WebGL fences while the splash is visible. Recheck the transform and smoke-test a production build when upgrading MapLibre.
+- The build uses named Three.js imports and defers the engine, its worker and the profiler. Only the map engine, shader library and immediate shell imports are preloaded. The loading layout is inlined. The UI uses system fonts. MapLibre rasterizes only requested local glyphs into its atlas. There are no downloadable font files to subset or preload.
+
+### Verify Phase 8
+
+1. Run `npm install && npm run build` and `npm run preview`. Visit the printed URL with `?debug=1`. Use `?debug=1&profile=hitec` for the dense benchmark view. The **Frame monitor** heading collapses the panel. Query parameters are removed from copied links for these two switches.
+2. Choose each quality, reload, and check the displayed pixel ratio. In Time set 08:30 IST and enable the simulated traffic layer. Switch between High and Low and compare counts, shadows and frame time. Return to Auto and pan or orbit. To test a raise, maintain smooth motion on a faster device.
+3. Choose Clean, stop traffic and camera motion, and wait for tile loads to settle. The counter should show idle until a real update. Switch tabs and return. Repainting pauses while hidden and resumes on visibility. The monitor samples twice per second without requesting a frame.
+4. The monitor counts submitted GL draws and triangles across MapLibre and Three. Frame time is the mean interval between active frames. Browser JS heap is shown only where exposed. Tile data estimates CPU buffers and picking records. Neither value is total GPU memory. City, building, mesh and search timings include worker round trips. Analysis separates computation from data loading. A dash means that stage has no sample yet.
+5. Inspect the Network and Application panels on localhost or HTTPS. Reload after the first service worker activation, then pan away and return. Check the archive revision, `Range`, HTTP 206, `Content-Range`, and entries in the `hyd-ranges:` cache. Keep browser caching enabled. A fresh request with cache disabled intentionally bypasses cached data.
+
+For repeatable tests, keep the production preview running in another terminal. The optional profiler uses Chromium and a private DevTools pipe. Set `CHROME_PATH` if the executable is not named `chromium`. The default origin is `http://127.0.0.1:4173/`. Supply a different local preview URL as the next argument when needed.
+
+```sh
+npm run profile -- startup
+npm run profile -- high
+npm run profile -- auto
+npm run profile -- mobile
+npm run profile -- pan
+```
+
+Startup applies a 9 Mbps download rate and 50 ms latency. High and Auto report the same HITEC view with the 08:30 simulation. Mobile emulates a touch viewport and reports the interval between frames that submitted indexed geometry. Pan runs for ten minutes after its warm-up and prints one JSON row per minute. It forces garbage collection at a repeatable camera position and counts GL objects, DOM nodes, listeners and heap bytes. These are lab checks. Actual hardware and browser configurations matter.
+
+Lighthouse is optional and runs independently of the application dependencies. Run each command against the same preview URL.
+
+```sh
+export CHROME_PATH=/usr/bin/chromium
+npm exec --yes --package=lighthouse@13.0.1 -- lighthouse http://127.0.0.1:4173/ --only-categories=performance,accessibility,best-practices --chrome-flags="--headless" --output=json --output-path=./work/mobile.json
+npm exec --yes --package=lighthouse@13.0.1 -- lighthouse http://127.0.0.1:4173/ --preset=desktop --only-categories=performance,accessibility,best-practices --chrome-flags="--headless" --output=json --output-path=./work/desktop.json
+```
+
+### New files in Phase 8
+
+| Files | Purpose |
+| --- | --- |
+| `scripts/engine.mjs`, `src/core/compile.ts` | MapLibre startup scheduling |
+| `src/core/quality.ts`, `src/core/resolution.ts`, `src/core/telemetry.ts` | Frame budgets, persisted settings and worker measurements |
+| `src/ui/debug.ts`, `src/ui/debug.css`, `scripts/profile.mjs` | Live readout and local Chromium measurements |
+| `src/workers/mesh.ts`, `src/layers/journeys.ts`, `src/utils/camera.ts` | Geometry preparation, simulation slot pool and startup camera parsing |
+| `src/workers/ranges.js`, `scripts/compress.mjs`, `scripts/delivery.mjs` | Visited byte ranges, revisioned assets, Brotli and preview headers |
+| `test/delivery.test.mjs`, `test/quality.test.mjs`, `PERFORMANCE.md` | Regression checks and results |
 
 ## Phase 7 HUD and sharing
 
@@ -229,9 +291,9 @@ npm run size
 npm run data:verify
 ```
 
-The build runs the tests, strict TypeScript checks and bundle size check. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. The controls load after the first map frame and the 3D engine starts after the native map loads. The size check lists deferred controls, visual layers and the on-demand building, search, selection and analysis workers separately.
+The build runs tests and strict TypeScript checks, assembles the verified data, service worker and Brotli files, then checks the bundle size. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. The controls load after the first map frame and the 3D engine starts after the native map loads. The size check lists deferred controls, visual layers and the on-demand building, search, selection and analysis workers separately.
 
-In developer tools, verify that requests for `data/city.pmtiles` return HTTP 206. With buildings enabled at zoom 13 or higher, `data/buildings.pmtiles` should also return HTTP 206 after the native map loads. The driving network loads when you open Route or Reach in Drive mode or enable traffic. The Performance API exposes `hyd:map` for the rendered center and at least 60% of the requested tiles, and `hyd:complete` for MapLibre's initial load event. The opening fade takes up to 150 ms. The first custom render sets `hyd:visuals`. The most recent effect starts at `hyd:reveal` and ends on the first crisp frame at `hyd:settled`. Test frame pacing and long tasks on hardware-accelerated devices. A software WebGL session cannot certify the laptop or phone budgets.
+In developer tools, verify that requests for `city.pmtiles` return HTTP 206. With buildings enabled at zoom 13 or higher, `buildings.pmtiles` should also return HTTP 206 after the native map loads. In production both live under `data/tiles/<revision>/`. The driving network loads when you open Route or Reach in Drive mode or enable traffic. The Performance API exposes `hyd:map` for the rendered center and at least 60% of the requested tiles, and `hyd:complete` when both the initial MapLibre load and first complete shader pass are ready. The opening fade takes up to 150 ms. The first custom render sets `hyd:visuals`. The most recent effect starts at `hyd:reveal` and ends on the first crisp frame at `hyd:settled`. Test frame pacing and long tasks on hardware-accelerated devices. A software WebGL session cannot certify the laptop or phone budgets.
 
 ## Detail layers and HITEC City verification
 
@@ -240,7 +302,7 @@ Open the server URL with `?profile=hitec` to go directly to the benchmark view. 
 - **Map info** shows building detail level, visible tile count, footprint fragments, submitted building draw calls, triangles and window lighting. A footprint split across tiles can contribute multiple fragments. Profiling also shows full-frame draws and triangles for both renderers, including clipping masks. These are submitted primitives before rasterization. The camera and enabled layers affect the totals.
 - **Layers** switches roads, rail and metro, 3D buildings, water, parks, POIs and labels independently. The collapsible **Legend** follows the enabled layers and zoom thresholds. It lists eligible icon types even when there are no matching POIs in the viewport. On smaller screens the key starts collapsed.
 - **Windows** in Layers offers Auto, Day and Night. Auto follows the SunCalc twilight transition at the selected Hyderabad time. Use Night at zoom 17 or closer to see lit windows. Each wall uses procedural, feature-seeded GLSL cells with distance filtering. No textures or live occupancy data are used. Clean keeps the static 3D lighting.
-- **Buildings** start at zoom 13. Lower zoom tiles use oriented boxes and omit small footprints. Complex holes and tile-edge footprints retain polygon geometry. Zoom 16 switches to detailed footprints, preserving courtyards. A dedicated worker reads local PMTiles byte ranges, decodes polygon rings, clips tile buffers, triangulates roofs and extrudes walls to the stored height in metres. Each tile transfers one indexed batch. The renderer tests tile prisms against the camera frustum, cancels obsolete requests and disposes evicted geometry. The cache targets 80 tiles or 80 MiB of geometry and estimated picking data, with active tiles retained.
+- **Buildings** start at zoom 13. Lower zoom tiles use oriented boxes and omit small footprints. Complex holes and tile-edge footprints retain polygon geometry. Zoom 16 switches to detailed footprints, preserving courtyards. A dedicated worker reads local PMTiles byte ranges, decodes polygon rings, clips tile buffers, triangulates roofs and extrudes walls to the stored height in metres. Each tile transfers one indexed batch. The renderer tests tile prisms against the camera frustum, cancels obsolete requests and disposes evicted geometry. The renderer releases each tile when it leaves the camera cover. Revisited ranges can be served from the browser cache.
 - **Height data** comes from the Phase 1 blend. Of 1,650,497 building records, 1,648,608 have a type-based default, 1,717 use floor counts, 170 use Overture heights and 2 use OSM heights. The shader interpolates a muted height ramp at 4, 25 and 90 metres. The estimated heights and local lighting are unsuitable for surveying.
 - **POIs and names** use 13 glyphs drawn once into a high-DPI sprite sheet. MapLibre packs the glyphs into its native symbol atlas. Placement uses cross-source collision detection, category priorities, alternate label anchors, high-contrast halos and a minimum configured size of 12 px. Metro symbols start at zoom 12.5, curated landmarks at 12.6, technology parks at 13.5 and hospitals at 14. Secondary categories appear progressively through zoom 17. The temple glyph requires a matching worship-site name. Unclassified places of worship use a generic glyph.
 - **Metro** uses the amber elevated network and station labels from OSM. The snapshot has limited explicit platform geometry. The 59 schematic platform markers use the nearest mapped elevated track tangent within 90 metres of a station. They have an illustrative width of 17 m and length of 130 m. The compiler filters under-construction stations from this alignment, omits an unmatched stop, and suppresses four duplicate station records. Distinct named lines at interchanges remain separate.
@@ -459,6 +521,18 @@ Each edge connects consecutive unsimplified way nodes. Shared OSM IDs create jun
 
 ## Static hosting
 
+The production build emits `dist/sw.js`, `dist/_headers` and Brotli sidecars. The Vite preview applies the same cache rules and negotiates Brotli. On other hosts configure the equivalent of the following table. For Nginx with its Brotli module enable `brotli_static on` in the text asset location. A host with built-in compression can serve the original files and compress them automatically. Preserve the original MIME type when serving a sidecar and send `Content-Encoding: br` and `Vary: Accept-Encoding`. Keep the original files for clients without Brotli.
+
+| URL relative to site | Caching |
+| --- | --- |
+| `assets/*` | Public, one year, immutable. These URLs contain content hashes. |
+| `data/tiles/<revision>/*.pmtiles` | Public, one year, immutable, no transformation. A snapshot metadata digest changes the path when either archive changes. |
+| `index.html`, `sw.js`, canonical `data/*` exports | Revalidate on each visit. Keep the service worker beside the HTML for subdirectory hosting. |
+
+The two versioned archives are hard links to the canonical exports on filesystems that support them. Some deployment tools upload separate copies. The application uses versioned paths. The canonical copies support the standalone data commands. Retain prior immutable paths for open tabs when rolling out a new snapshot.
+
+The service worker is production-only and requires HTTPS or localhost. It intercepts only explicit, bounded single ranges on the two current same-origin archives. It checks status, range, total length and returned byte count. Cache Storage rejects partial responses, so the worker stores validated slices as separate entries and reconstructs HTTP 206 on a hit. It keeps up to 384 entries, each at most 512 KiB, trimming the oldest entries in groups. Unsupported requests, disabled storage and quota errors fall back to network behavior. New revisions clear old caches under this app scope. This caches visited ranges only. Cold starts, unvisited data and analysis tools can still need a connection.
+
 Upload the whole `dist/` directory to a static origin. Keep `index.html`, the `assets/` and `data/` directories, and the license files together. Serve JavaScript and worker files with a JavaScript MIME type. Enable gzip or Brotli for JavaScript, CSS, JSON and GeoJSON. If hosting the data separately, keep all four data files under a common versioned prefix and update `hud.cityArchive`, `detail.blocks.archive` and `analysis.graph.driveFile` in `src/config.mjs`. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Serve all `assets/*.bin` files verbatim as `application/octet-stream` without a Content-Encoding header. The client unpacks internal gzip streams. Byte-range support must include `assets/street-pages-*.bin`. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
 
 Replace the example origin with the deployment directory.
@@ -468,7 +542,7 @@ curl -i -r 0-126 https://example.org/hyd/v1/city.pmtiles -o /dev/null -D -
 npm run data:check-host -- https://example.org/hyd/v1/
 ```
 
-The host check compares metadata and two byte ranges in each archive against the local build. A full-file HTTP 200 response to a range request fails. Browser CORS policy must also permit the consuming site.
+The host check compares metadata and two byte ranges in each archive against the local build. For the complete website, run `npm run data:check-host -- http://127.0.0.1:4173/data/ --production` to check both canonical and revisioned files including their immutable cache headers. A full-file HTTP 200 response to a range request fails. Browser CORS policy must also permit the consuming site.
 
 ## Credits and distribution
 

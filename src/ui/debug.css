@@ -1,0 +1,16 @@
+#debug {
+  position:absolute;right:calc(var(--gutter) + 72px);top:calc(var(--gutter) + 58px);
+  width:232px;max-height:calc(100% - 120px);overflow:auto;
+  color:var(--quiet);background:var(--panel);border:1px solid var(--outline);
+  box-shadow:var(--shadow);border-radius:var(--radius);font:12px/1.65 var(--mono);
+  pointer-events:none
+}
+#debug summary {padding:0 14px;line-height:40px;cursor:pointer;pointer-events:auto;color:var(--cyan);font-weight:bold}
+#debug summary:focus-visible {outline-offset:-3px}
+#debug dl {display:grid;grid-template-columns:1fr auto;padding:0 14px 12px}
+#debug dd {text-align:right;color:var(--text)}
+#debug dt:nth-of-type(8) {border-top:1px solid var(--outline)}
+#debug dd:nth-of-type(8) {border-top:1px solid var(--outline)}
+@media(max-width:760px),(max-height:540px) {
+  #debug {right:var(--gutter);top:120px;max-height:calc(100% - 180px);pointer-events:auto}
+}

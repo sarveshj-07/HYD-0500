@@ -1,3 +1,6 @@
+import {engine} from './scripts/engine.mjs'
+import {readFileSync} from 'node:fs'
+import {preview,version} from './scripts/delivery.mjs'
 import {defineConfig} from 'vite'
 import {resolve} from 'node:path'
 import {shaderAssets} from './src/shaders/pack.mjs'
@@ -8,10 +11,15 @@ const fields={typescript:{removeClassFieldsWithoutInitializer:true},assumptions:
 
 export default defineConfig({
   base:'./',
+  define:{
+    __HYD_REVISION__:JSON.stringify(version),
+    __HYD_DUPLICATES__:JSON.stringify(JSON.parse(readFileSync('data/platforms.json','utf8')).duplicates)
+  },
   oxc:fields,
   optimizeDeps:{rolldownOptions:{transform:fields}},
   resolve:{alias:[{find:/^maplibre-gl$/,replacement:resolve('node_modules/maplibre-gl/src/index.ts')}]},
   plugins:[
+    engine(),
     shaderAssets(),
     {
       name:'hyd-map-preload',
@@ -29,6 +37,7 @@ export default defineConfig({
     },
     {
       name:'hyd-local-archives',
+      configurePreviewServer:preview,
       configureServer(server) {
         // Vite's static middleware implements byte ranges. Limit this rewrite to the public dataset.
         server.middlewares.use((request,_,next)=>{

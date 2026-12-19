@@ -1,3 +1,4 @@
+import type {Prepared} from '../workers/mesh'
 import type {setupDetails} from '../ui/details'
 import {analysisLayers} from './analysis'
 import {platforms} from './platforms'
@@ -8,7 +9,7 @@ import {Camera, DoubleSide, FramebufferTexture, GLSL3, Matrix4, Mesh, RawShaderM
 import type {Map as CityMap, CustomLayerInterface,CustomRenderMethodInput} from 'maplibre-gl'
 import {visual,style,palette,detail} from '../config.mjs'
 import {metresPerWorld,origin,interpolate} from '../utils/space.mjs'
-import {profile} from '../core/profile'
+import type {profile} from '../core/profile'
 import type {Directory} from '../core/features'
 import {bounds,geometry,plane} from './mesh'
 import {highlights} from './highlight'
@@ -24,15 +25,15 @@ import revealFragment from '../shaders/visual/reveal.frag?raw'
 
 const {road:r,deck:d,water:w,grid:g,fog:f,reveal:t}=visual
 const platformStyle=detail.platform
-export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:ReturnType<typeof setupDetails>,bytes:ArrayBuffer,directory:Directory) {
+export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:ReturnType<typeof setupDetails>,bytes:Prepared,directory:Directory,profiler?:typeof profile) {
   const data=geometry(bytes)
   let dirty=true
   const moved=()=>{dirty=true}
   map.on('move',moved)
   const canvas=map.getCanvas()
   const gl=canvas.getContext('webgl2')!
-  const param=new URLSearchParams(location.search).get('profile')
-  const timer=param==='1'||param==='hitec'?profile(gl,map):undefined
+  const timer=profiler?.(gl,map)
+  const quality=details.quality
   const camera=new Camera()
   const blocks=buildingTiles(map,camera,details.failure)
   // Report the completed frame, including labels and any transition pass.
@@ -93,7 +94,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
   const highlight=pass(data.decks,roadVertex,roadFragment,'DECK',true)
   const reveal=pass(screen,screenVertex,revealFragment)
   let renderer:WebGLRenderer|undefined
-  let cinematic=false,ready=false,start=-Infinity,lastZoom=-1
+  let effects=false,animated=false,continuous=false,cinematic=false,ready=false,start=-Infinity,lastZoom=-1
   const stamp=performance.now()
   function beginFrame(args:CustomRenderMethodInput) {
     if(!renderer) {
@@ -107,8 +108,12 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       dirty=false
     }
     u.waterFade.value=details.opacity.water*fade(w.zoomFade,map.getZoom())
-    timer?.frame(now,cinematic && !document.hidden)
-    if(cinematic && start===Infinity) {
+    effects=cinematic && quality.level.atmosphere
+    animated=cinematic && quality.level.motion
+    const active=continuous || map.isMoving()
+    timer?.frame(now,active)
+    if(details.scene.opening===undefined) quality.frame(now,active)
+    if(effects && start===Infinity) {
       start=now
       performance.clearMarks('hyd:reveal')
       performance.mark('hyd:reveal')
@@ -131,9 +136,10 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       u.wave.value[0]=w.wavelength*(1-(1-w.fineScale)*fade(w.nearFade,zoom))
     }
     renderer.resetState()
-    if(cinematic && u.gridStrength.value[1]) draw('grid',grid)
+    if(effects && u.gridStrength.value[1]) draw('grid',grid)
   }
   function draw(name:string,mesh:Mesh,expand=0,intensity=1) {
+    if(!mesh.geometry.drawRange.count) return
     u.expand.value=expand
     u.intensity.value=intensity
     const measure=timer?.start(name)
@@ -142,7 +148,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     if(measure) timer!.end()
   }
   function surface() {
-    if(!details.active.water || !cinematic || !u.waterFade.value) return
+    if(!data.water.drawRange.count || !details.active.water || !animated || !u.waterFade.value) return
     renderer!.resetState()
     draw('water',water)
   }
@@ -152,9 +158,9 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     const {rail,roads}=details.active
     u.visible.value[0]=details.opacity.roads*details.roadGain
     u.visible.value[1]=details.opacity.rail
-    if(roads||rail) draw('shadows',shadow,d.shadow,d.shadowAlpha)
+    if(quality.level.shadows && (roads||rail)) draw('shadows',shadow,d.shadow,d.shadowAlpha)
     const measure=timer?.start('buildings')
-    blocks.draw(renderer!,details.opacity.blocks*(details.scene.opening??1),details.night,details.scene.solar,selection.buildings)
+    blocks.draw(renderer!,details.opacity.blocks*(details.scene.opening??1),details.night,details.scene.solar,selection.buildings,quality.level.shadows)
     if(measure) timer!.end()
     timer?.buildings(blocks.stats)
     const pillars=fade(d.pierZoom,zoom)
@@ -173,7 +179,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       }
     }
     const strength=fade(r.pulseFade,zoom)
-    if(cinematic && roads && strength && details.roadGain===1) draw('pulse',pulse,r.pulseExpand,strength)
+    if(animated && roads && strength && details.roadGain===1) draw('pulse',pulse,r.pulseExpand,strength)
     if(roads) for(const shape of selection.shapes) {
       u.selectedRoad.value=1
       highlight.geometry=shape
@@ -181,7 +187,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       draw('highlight',highlight,r.selectionWidth+(cinematic?r.glow:0))
       u.selectedRoad.value=0
     }
-    if(cinematic && map.getPitch()>0) draw('fog',fog)
+    if(effects && map.getPitch()>0) draw('fog',fog)
   }
   function releaseFrame() {
     u.frame.value?.dispose()
@@ -191,9 +197,8 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     const measure=(details.scene.overlay || details.scene.agents) && timer?.start('analysis')
     const moving=analysis.draw(renderer!,cinematic,u.seconds.value)
     if(measure) timer!.end()
-    if(moving && !document.hidden) map.triggerRepaint()
     const elapsed=performance.now()-start
-    if(cinematic && elapsed<t.durationMs) {
+    if(effects && elapsed<t.durationMs) {
       renderer!.resetState()
       const {width,height}=canvas
       if(u.frame.value?.image.width!==width || u.frame.value.image.height!==height) {
@@ -212,11 +217,11 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       ready=true
       performance.mark('hyd:visuals')
     }
-    if(cinematic && !document.hidden && ((details.active.water && u.waterFade.value) || (details.active.roads && u.zoom.value>r.pulseFade[0]) || start!==-Infinity))
-      map.triggerRepaint()
+    continuous=moving || start!==-Infinity || (animated && Boolean(
+      (data.water.drawRange.count && u.waterFade.value) ||
+      (data.pulse.drawRange.count && u.visible.value[0] && details.roadGain===1 && u.zoom.value>r.pulseFade[0])))
+    if(continuous) map.triggerRepaint()
   }
-  function wake() {if(!document.hidden) map.triggerRepaint()}
-  document.addEventListener('visibilitychange',wake)
   mode.connect(enabled=>{
     cinematic=enabled
     start=enabled?Infinity:-Infinity
@@ -227,7 +232,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
   // four insertion points on one GL context, camera, depth buffer and clock.
   const layers:string[]=[]
   function layer(id:string,render:(args:CustomRenderMethodInput)=>void,before?:string,renderingMode:CustomLayerInterface['renderingMode']='3d') {
-    map.addLayer({id,type:'custom',renderingMode,render:(_,args)=>render(args)},before)
+    map.addLayer({id,type:'custom',renderingMode,render:(_,args)=>{if(!document.hidden) render(args)}},before)
     layers.push(id)
   }
   layer('metric-grid',beginFrame,'parks')
@@ -238,7 +243,6 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
   details.raise()
 
   return ()=>{
-    document.removeEventListener('visibilitychange',wake)
     map.off('move',moved)
     // MapLibre destroys its style before emitting webglcontextlost.
     if(!gl.isContextLost()) for(const id of layers.reverse()) if(map.getLayer(id)) map.removeLayer(id)

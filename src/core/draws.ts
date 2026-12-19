@@ -23,7 +23,8 @@ export function drawCounts(gl:WebGL2RenderingContext,map:CityMap) {
     submit(mode,count,n);drawElementsInstanced.call(gl,mode,count,type,offset,n)
   }
   function close() {
-    frame={drawCalls,triangles}
+    frame.drawCalls=drawCalls
+    frame.triangles=triangles
     drawCalls=triangles=0
   }
   map.on('render',close)

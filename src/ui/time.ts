@@ -42,7 +42,7 @@ export function setupTime(map:CityMap,details:ReturnType<typeof setupDetails>,cl
     }
     const bounds=map.getBounds()
     const [x,y]=project(bounds.getNorthWest().toArray()),[u,v]=project(bounds.getSouthEast().toArray())
-    const limit=Math.round(capacity()*scene.solar.density)
+    const limit=Math.round(capacity()*scene.solar.density*details.quality.level.agents)
     count.textContent='Sampling local streets…'
     status('traffic','Preparing simulated traffic…')
     client.send('traffic',{type:'agents',bounds:[x,y,u,v],limit},({answer})=>{
@@ -130,6 +130,7 @@ export function setupTime(map:CityMap,details:ReturnType<typeof setupDetails>,cl
     opacity.dispatchEvent(new Event('input'))
   }
   const tick=window.setInterval(()=>{if(automatic) update()},detail.blocks.clockInterval)
+  document.addEventListener('hyd:quality',refresh,{signal})
   map.on('moveend',refresh)
   signal.addEventListener('abort',()=>{
     clearInterval(tick);clearTimeout(pending);cancelAnimationFrame(frame)

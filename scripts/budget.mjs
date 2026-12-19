@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {readFileSync,existsSync,statSync} from 'node:fs'
 import {gzipSync} from 'node:zlib'
 import {performanceBudget} from '../src/config.mjs'
 
@@ -18,6 +18,11 @@ const shell=mainBytes('index.html')
 const engine=mainBytes('src/core/map.ts')
 const main=shell+engine
 console.log(`Initial JS (gzip): ${shell} B shell + ${engine} B map = ${main} B / ${performanceBudget.gzip} B`)
+const initial=[...visited].map(key=>'dist/'+manifest[key].file)
+if(initial.some(file=>existsSync(file+'.br'))) {
+  const br=initial.reduce((n,file)=>n+statSync(existsSync(file+'.br')?file+'.br':file).size,0)
+  console.log('Initial JS with Brotli negotiation:',br,'B')
+}
 console.log('Deferred controls:',mainBytes('src/ui/interactions.ts'),'B gzip')
 const lazy=mainBytes("src/layers/visuals.ts")
 console.log("Deferred Three.js and visual passes:",lazy,"B gzip")
@@ -25,7 +30,7 @@ let workers=0
 for(const [key,item] of Object.entries(manifest)) {
   if(item.isWorker || key.endsWith('/maplibre-gl-csp-worker.js')) {
     const bytes=size(item.file)
-    if(['src/workers/buildings.ts','src/workers/search.ts','src/workers/analysis.ts','src/workers/selection.ts'].includes(item.src)) {
+    if(item.isWorker && item.src!=='src/workers/archive.ts') {
       console.log('Deferred worker:',item.file,bytes,'B gzip')
       continue
     }

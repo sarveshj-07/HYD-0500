@@ -1,7 +1,5 @@
 import {Network} from './network'
-import {reach} from './field'
-import {journeys} from './agents'
-import {queryIndex} from './queries'
+import type {queryIndex} from './queries'
 import routes from '../../data/metro.json'
 import type {Answer,Mode,Request,Result} from '../core/analysis'
 
@@ -31,14 +29,14 @@ self.onmessage=async({data:{job,id,driveURL}}:MessageEvent<Request>)=>{
   const transfer:ArrayBuffer[]=[]
   try {
     if(job.type==='query') {
-      queries??=read(new URL('../../data/query.bin',import.meta.url))
-        .then(res=>res.json()).then(queryIndex).catch(error=>{queries=undefined;throw error})
+      queries??=Promise.all([read(new URL('../../data/query.bin',import.meta.url)).then(res=>res.json()),import('./queries')])
+        .then(([data,module])=>module.queryIndex(data)).catch(error=>{queries=undefined;throw error})
       const run=await queries
       ready=performance.now()
       answer={type:'query',...run(job.criteria)}
       transfer.push(answer.centers.buffer as ArrayBuffer,answer.segments.buffer as ArrayBuffer)
     } else if(job.type==='agents') {
-      const [drive,walk]=await Promise.all([network('drive',driveURL),network('walk',driveURL)])
+      const [drive,walk,{journeys}]=await Promise.all([network('drive',driveURL),network('walk',driveURL),import('./agents')])
       ready=performance.now()
       answer={type:'agents',...journeys(drive,walk,job.bounds,job.limit)}
       transfer.push(answer.paths.buffer as ArrayBuffer)
@@ -49,6 +47,7 @@ self.onmessage=async({data:{job,id,driveURL}}:MessageEvent<Request>)=>{
         answer={type:'route',...g.route(job.points,job.fastest)}
         transfer.push(answer.segments.buffer as ArrayBuffer)
       } else if(job.type==='reach') {
+        const {reach}=await import('./field')
         answer={type:'reach',...reach(g,job.center,job.mode==='metro')}
         transfer.push(answer.pixels.buffer as ArrayBuffer)
       } else answer=job

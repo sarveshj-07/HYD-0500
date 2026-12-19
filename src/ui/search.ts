@@ -1,3 +1,4 @@
+import {timing} from '../core/telemetry'
 import type {Place} from '../core/features'
 import {human} from '../core/features'
 import {hud,interaction} from '../config.mjs'
@@ -8,7 +9,7 @@ export function setupSearch(fly:(place:Place)=>void,signal:AbortSignal) {
   const input=element<HTMLInputElement>('search'),panel=element('results'),list=element('choices')
   const heading=element('result-title'),saved=element('bookmarks'),container=element('finder')
   const clear=element('clear-query')
-  let queued=false,timer=0,deadline=0,cursor=-1,items:Place[]=[],worker:Worker|undefined
+  let sent=0,queued=false,timer=0,deadline=0,cursor=-1,items:Place[]=[],worker:Worker|undefined
   input.maxLength=interaction.search.maxLength
   function close(){
     queued=false
@@ -80,6 +81,7 @@ export function setupSearch(fly:(place:Place)=>void,signal:AbortSignal) {
         worker.onerror=failed
         worker.onmessage=({data}:{data:{query:string,items:Place[],error?:boolean}})=>{
           if(input.value.trim()!==data.query || panel.hidden) return
+          timing('Search',performance.now()-sent)
           clearTimeout(deadline)
           if(data.error) return failed()
           show(data.items,data.items.length?'Search results':'No matches in Hyderabad')
@@ -87,6 +89,7 @@ export function setupSearch(fly:(place:Place)=>void,signal:AbortSignal) {
         }
       }
       deadline=window.setTimeout(failed,hud.requestMs)
+      sent=performance.now()
       worker.postMessage(text)
     },interaction.search.delay)
   }

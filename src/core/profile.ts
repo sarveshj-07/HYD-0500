@@ -1,3 +1,5 @@
+import {debug} from './telemetry'
+import {debugPanel} from '../ui/debug'
 import type {Map as CityMap} from 'maplibre-gl'
 import type {Metrics} from '../layers/buildings'
 import {drawCounts} from './draws'
@@ -16,7 +18,8 @@ function stats(list:number[]) {
 export function profile(gl:WebGL2RenderingContext,map:CityMap) {
   const counts=drawCounts(gl,map)
   let buildings:Metrics|undefined
-  const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')
+  const remove=debug?debugPanel(map,counts,()=>buildings):undefined
+  const ext=new URLSearchParams(location.search).has('profile')?gl.getExtension('EXT_disjoint_timer_query_webgl2'):null
   const info=gl.getExtension('WEBGL_debug_renderer_info')
   const renderer=gl.getParameter(info?.UNMASKED_RENDERER_WEBGL??gl.RENDERER) as string
   const queue:{name:string,q:WebGLQuery}[]=[]
@@ -45,7 +48,7 @@ export function profile(gl:WebGL2RenderingContext,map:CityMap) {
     },
     report() {
       const elapsed=frames.reduce((sum,v)=>sum+v,0)
-      return {renderer,submitted:counts.frame,buildings,timer:Boolean(ext),disjoint,width:gl.drawingBufferWidth,height:gl.drawingBufferHeight,
+      return {renderer,submitted:{...counts.frame},buildings:buildings?{...buildings}:undefined,timer:Boolean(ext),disjoint,width:gl.drawingBufferWidth,height:gl.drawingBufferHeight,
         fps:elapsed?1000*frames.length/elapsed:null,frame:stats(frames),
         effects:Object.fromEntries([...times].map(([name,list])=>[name,stats(list)]))}
     }
@@ -53,7 +56,7 @@ export function profile(gl:WebGL2RenderingContext,map:CityMap) {
   Object.assign(window,{hydProfile:api})
   return {
     counts,
-    buildings(values:Metrics) {buildings={...values}},
+    buildings(values:Metrics) {buildings=values},
     frame(now:number,continuous:boolean) {
       if(continuous && last && count++>=warmup) record(frames,now-last)
       last=continuous?now:0
@@ -80,6 +83,6 @@ export function profile(gl:WebGL2RenderingContext,map:CityMap) {
       return true
     },
     end() {gl.endQuery(ext.TIME_ELAPSED_EXT)},
-    dispose() {counts.dispose();drain(); Reflect.deleteProperty(window,'hydProfile')}
+    dispose() {remove?.();counts.dispose();drain(); Reflect.deleteProperty(window,'hydProfile')}
   }
 }

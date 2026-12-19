@@ -134,9 +134,10 @@ export const visual = /** @type {const} */ ({
 
 // Detail controls. The same local coordinate frame is used for the OSM transport
 // mesh and the building tile worker. Height and floor spacing are in metres.
+const tileRoot=typeof __HYD_REVISION__!=='undefined' && import.meta.env?.PROD?'data/tiles/'+__HYD_REVISION__+'/':'data/'
 export const detail = /** @type {const} */ ({
   blocks:{
-    archive:'data/buildings.pmtiles', concurrent:3, cacheTiles:80, cacheBytes:80*1024*1024,
+    archive:tileRoot+'buildings.pmtiles', concurrent:3,
     maxHeight:220, near:16, boxArea:[1800,480,110,0], tall:30, minHeight:0.4,
     // Display colors interpolate at these height stops. Source heights stay unscaled.
     ramp:[4,25,90], districtZoom:[13,15.5], districtGain:[0.64,1],
@@ -211,11 +212,35 @@ export const analysis = /** @type {const} */ ({
 // Screen sizes are CSS pixels. The overview raster is produced offline at
 // higher resolution so the main map never needs a second WebGL context.
 export const hud = /** @type {const} */ ({
-  cityArchive:'data/city.pmtiles',updateMs:64, altitude:[10,100000], overviewWidth:448, overviewSample:3,
+  cityArchive:tileRoot+'city.pmtiles',updateMs:64, altitude:[10,100000], overviewWidth:448, overviewSample:3,
   overview:{motorway:2.1,trunk:1.8,primary:1.35,secondary:0.94,rail:1.65},
   overviewStep:0.05, compact:760, sheetThreshold:54, mobilePixelRatio:1.5,
   shareDelay:220, maxLink:2200, coordinateDigits:7, cameraDigits:4,
   noticeDelay:260, noticeMs:4600, requestMs:30000,
   intro:{railMs:850,roadMs:850,buildingMs:1100,trafficMs:2200,fadeMs:400,maxMs:10500,
     dim:0.13,count:220,halfWidth:4750,halfHeight:2850,seed:500}
+})
+
+// Adaptive graphics. The projected shadows use the *same* backing surface
+// as the base map. Its linear scale controls shadow resolution as well.
+export const quality = /** @type {const} */ ({
+  levels:[
+    {name:'Low',scale:0.72,agents:0.35,shadows:false,atmosphere:false,motion:false},
+    {name:'Medium',scale:0.86,agents:0.65,shadows:true,atmosphere:false,motion:true},
+    {name:'High',scale:1,agents:1,shadows:true,atmosphere:true,motion:true}
+  ],
+  sampleMs:890, minFrames:8, gapMs:360, slow:1.13, fast:1.035, drops:2, raises:5,
+  debugMs:500
+})
+
+export const delivery = {
+  cacheSeconds:31536000, maxRanges:384, trimRanges:32, concurrentWrites:24, maxRangeBytes:524288,
+  brotliQuality:9, minCompress:256
+}
+
+// Reproducible lab workloads for scripts/profile.mjs. Time is in ms.
+export const lab = /** @type {const} */ ({
+  frames:[1280,800],pan:[834,560],mobile:[390,844],mobileRatio:2,minute:510,settle:5300,measure:6500,
+  warmMoves:60,warmStep:420,panStep:1000,period:30,minutes:10,dx:0.002,dy:-0.0006,
+  fast4g:{latency:50,downloadThroughput:9e6/8,uploadThroughput:1.5e6/8}
 })

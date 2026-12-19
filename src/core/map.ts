@@ -1,3 +1,5 @@
+import {compileQueue} from './compile'
+import {preference,levelIndex,ratio} from './resolution'
 import {Map as MapLibreMap, MercatorCoordinate, addProtocol, removeProtocol, setWorkerUrl, setWorkerCount} from 'maplibre-gl'
 import {loadVisuals,loadMesh} from './lazy'
 import type {setupInteractions} from '../ui/interactions'
@@ -8,7 +10,7 @@ import {bbox, camera, detail, hud, performanceBudget as budget, zoom} from '../c
 import {addAtlas} from '../layers/atlas'
 import {addPatterns} from '../layers/patterns'
 import {baseStyle} from '../layers/base'
-import {readCamera} from '../utils/view'
+import {readCamera} from '../utils/camera'
 import {element,homeCenter} from '../ui/shell'
 
 type Progress = (amount:number,label:string)=>void
@@ -32,7 +34,7 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     maxZoom:camera.maxZoom,minZoom:zoom.min,maxPitch:camera.maxPitch,bearingSnap:camera.northSnap,
     dragRotate:true,pitchWithRotate:true,touchPitch:true,touchZoomRotate:true,keyboard:true,
     attributionControl:false,renderWorldCopies:false,fadeDuration:0,
-    pixelRatio:Math.min(window.devicePixelRatio,mobile?hud.mobilePixelRatio:budget.pixelRatio),maxTileCacheSize:budget.tileCache
+    pixelRatio:ratio(mobile,levelIndex(mobile,preference())),maxTileCacheSize:budget.tileCache
   })
   map.once('style.load',()=>{addPatterns(map);addAtlas(map)})
   const canvas=map.getCanvas()
@@ -45,12 +47,23 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   const received=new Set<string>()
   let ui:Promise<ReturnType<typeof setupInteractions>|undefined>
   const loading=new AbortController()
+  const links=compileQueue(canvas,loading.signal)
+  let loaded=false
+  // Gate the common scheduler, including tile completions while hidden. Browsers
+  // suspend any already queued animation frame. Resume with one fresh paint.
+  const repaint=map.triggerRepaint
+  map.triggerRepaint=()=>{if(!document.hidden) repaint.call(map)}
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden) map.stop()
+    else map.triggerRepaint()
+  },{signal:loading.signal})
   let closeVisuals:(()=>void)|undefined
   const dispose=()=>{
     opening?.abort()
     loading.abort()
     mode.dispose()
     closeVisuals?.()
+    map.triggerRepaint=repaint
     map.remove()
     removeProtocol('pmtiles')
   }
@@ -77,9 +90,15 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   function reveal() {
     if (ready) return
     ready=true
-    map.off('render',onFrame)
+    links.close()
     progress(100,'Map ready')
     performance.mark('hyd:map')
+    if(import.meta.env.PROD && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{
+        // Restricted webviews and private windows can still use direct ranges.
+        console.warn('Visited tile caching unavailable.')
+      })
+    }
     ui=import('../ui/interactions').then(module=>{
       if(!loading.signal.aborted) return module.setupInteractions(map,loading.signal,opening)
     }).catch(()=>{if(!loading.signal.aborted) fail('Map controls could not be loaded. Reload to retry.');return undefined})
@@ -87,17 +106,26 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   // Release input only on an actual rendered frame with the center and most of
   // the initial tiles available. Peripheral tiles can finish in the background.
   function onFrame() {
-    if(centerLoaded && received.size>=budget.revealFraction*requested.size) reveal()
+    if(!ready && links.waiting()) {map.triggerRepaint();return}
+    if(loaded || (centerLoaded && received.size>=budget.revealFraction*requested.size)) reveal()
+    if(loaded) complete()
   }
   map.on('render',onFrame)
   map.once('load',()=>{
-    reveal()
+    loaded=true
+    if(ready) complete()
+    else map.triggerRepaint()
+  })
+  function complete() {
+    map.off('render',onFrame)
     protocol.clear()
     performance.mark('hyd:complete')
     const {signal}=loading
-    Promise.all([loadVisuals(),loadMesh(signal),ui,ui.then(api=>api?.directory)]).then(([module,bytes,api,directory])=>{
+    const flags=new URLSearchParams(location.search)
+    const profiler=flags.get('debug')==='1'||['1','hitec'].includes(flags.get('profile')??'')?import('./profile'):undefined
+    Promise.all([loadVisuals(),loadMesh(signal),ui,ui.then(api=>api?.directory),profiler]).then(([module,bytes,api,directory,metrics])=>{
       if(!signal.aborted && api && directory) {
-        closeVisuals=module.install(map,mode,api.details,bytes,directory)
+        closeVisuals=module.install(map,mode,api.details,bytes,directory,metrics?.profile)
         api.ready()
       }
     }).catch(error=>{
@@ -111,6 +139,6 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
       controls.setAttribute('role','status')
       document.documentElement.dataset.mode='clean'
     })
-  })
+  }
   return dispose
 }

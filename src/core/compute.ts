@@ -1,3 +1,4 @@
+import {timing} from './telemetry.ts'
 import {analysis,hud} from '../config.mjs'
 import type {Job,Request,Result} from './analysis'
 
@@ -47,6 +48,8 @@ export function compute(signal:AbortSignal) {
           posted.delete(key)
           const task=pending.get(key)
           if(task?.id===id) {
+            timing('Analysis',data.compute)
+            timing('Data load',data.load)
             pending.delete(key)
             task.receive(data,performance.now()-task.start)
           } else if(task) post(key,task)

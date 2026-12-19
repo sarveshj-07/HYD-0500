@@ -19,7 +19,7 @@ self.onmessage=async({data}:MessageEvent<Request>)=>{
     const entry=await archive.getZxy(tile.z,tile.x,tile.y,AbortSignal.any([controller.signal,AbortSignal.timeout(hud.requestMs)]))
     if(controller.signal.aborted) return
     const payload=buildTile(tile,new Uint8Array(entry?.data??new ArrayBuffer(0)))
-    self.postMessage({key,payload} satisfies Result,{transfer:[payload.vertices.buffer,payload.indices.buffer]})
+    self.postMessage({key,payload} satisfies Result,{transfer:[payload.vertices.buffer,payload.indices.buffer,payload.bounds.buffer]})
   } catch(error) {
     if(!controller.signal.aborted) self.postMessage({key,error:String(error)} satisfies Result)
   } finally {

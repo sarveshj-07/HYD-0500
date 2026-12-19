@@ -9,7 +9,7 @@ declare module 'three' {
     lerp(other:Vector2,t:number):Vector2
   }
   export const ShapeUtils:{area(ring:Vector2[]):number,triangulateShape(ring:Vector2[],holes:Vector2[][]):number[][]}
-  export const BackSide:number, DoubleSide:number, GLSL3:string
+  export const DynamicDrawUsage:number, BackSide:number, DoubleSide:number, GLSL3:string
   export class Matrix4 {
     elements:number[]
     fromArray(data:ArrayLike<number>):this
@@ -24,14 +24,23 @@ declare module 'three' {
     intersectsBox(bounds:Box3):boolean
   }
   export class Camera {projectionMatrix:Matrix4}
-  export class BufferAttribute {constructor(array:Float32Array|Uint32Array,size:number)
+  export class BufferAttribute {constructor(array:Float32Array|Uint16Array|Uint32Array,size:number)
+    array:Float32Array|Uint16Array|Uint32Array
+    setUsage(value:number):this
     needsUpdate:boolean
     clearUpdateRanges():void
     addUpdateRange(start:number,count:number):void
   }
-  export class InterleavedBuffer {constructor(array:Float32Array,stride:number)}
-  export class InterleavedBufferAttribute {constructor(data:InterleavedBuffer,size:number,offset:number)}
+  export class InterleavedBuffer {constructor(array:Float32Array,stride:number)
+    setUsage(value:number):this
+    needsUpdate:boolean
+    clearUpdateRanges():void
+    addUpdateRange(start:number,count:number):void
+  }
+  export class InterleavedBufferAttribute {constructor(data:InterleavedBuffer,size:number,offset:number);data:InterleavedBuffer}
   export class BufferGeometry {
+    drawRange:{start:number,count:number}
+    getAttribute(name:string):BufferAttribute|InterleavedBufferAttribute
     setAttribute(name:string,data:BufferAttribute|InterleavedBufferAttribute):this
     setDrawRange(start:number,count:number):void
     setIndex(index:BufferAttribute|number[]):this

@@ -34,6 +34,7 @@ export function setupShare(map:CityMap,scene:Scene,signal:AbortSignal) {
   share.onclick=async()=>{
     const url=save()
     url.searchParams.delete('profile')
+    url.searchParams.delete('debug')
     share.disabled=true
     share.setAttribute('aria-busy','true')
     status('share','Copying link…')

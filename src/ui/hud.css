@@ -176,3 +176,7 @@
   #info-panel:not([hidden]) {animation:sheet-open .16s ease-out}
 }
 @keyframes sheet-open {from{opacity:.5;translate:0 18px}}
+#altimeter {display:block}
+.lighting:first-child {margin-top:0;padding:0 0 10px;border:0}
+.lighting select {min-height:40px}
+#quality-live {color:var(--quiet);font-size:13px}

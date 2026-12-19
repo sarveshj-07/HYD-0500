@@ -1,7 +1,7 @@
 import {BufferAttribute,BufferGeometry,InterleavedBuffer,InterleavedBufferAttribute} from 'three'
 import {bbox,visual} from '../config.mjs'
 import type {LngLatBounds} from 'maplibre-gl'
-import {chunks,decode} from '../utils/mesh.mjs'
+import type {Batch,Prepared} from '../workers/mesh'
 import {project} from '../utils/space.mjs'
 
 export const bounds=[...project([bbox[0],bbox[3]]),...project([bbox[2],bbox[1]])]
@@ -22,27 +22,17 @@ export function ribbon(vertices:Float32Array,indices:Uint32Array) {
     .setAttribute('info',new InterleavedBufferAttribute(data,3,5))
 }
 
-export function geometry(bytes:ArrayBuffer) {
-  const header=new Uint32Array(bytes,0,10)
-  if(header[0]!==0x33445948 || header.subarray(1).reduce((a,b)=>a+b,header.length)*4!==bytes.byteLength)
-    throw Error('Invalid HYD3 geometry')
-  let offset=header.byteLength
-  function take<T extends Float32Array|Uint32Array>(ctor:new(data:ArrayBuffer,offset:number,n:number)=>T,i:number) {
-    const data=new ctor(bytes,offset,header[i]!)
-    offset+=data.byteLength
-    return data
-  }
+export function geometry(prepared:Prepared) {
   const batches:((left:number,top:number,right:number,bottom:number)=>void)[]=[]
-  function batch(vertices:Float32Array,indices:Uint32Array,stride=8) {
-    const boxes=chunks(vertices,decode(indices),stride)
+  function batch({vertices,indices,boxes}:Batch,stride=8) {
     const visible=new Uint32Array(indices.length)
     const buffer=new BufferAttribute(visible,1)
     const mesh=(stride===2?surface:ribbon)(vertices,visible).setIndex(buffer)
     batches.push((left,top,right,bottom)=>{
       let count=0
-      for(const b of boxes) {
-        if(b.x0>right || b.x1<left || b.y0>bottom || b.y1<top) continue
-        for(let i=b.start;i<b.end;i++) visible[count++]=indices[i]!
+      for(let k=0;k<boxes.length;k+=6) {
+        if(boxes[k]!>right || boxes[k+2]!<left || boxes[k+1]!>bottom || boxes[k+3]!<top) continue
+        for(let i=boxes[k+4]!;i<boxes[k+5]!;i++) visible[count++]=indices[i]!
       }
       mesh.setDrawRange(0,count)
       buffer.clearUpdateRanges()
@@ -53,11 +43,9 @@ export function geometry(bytes:ArrayBuffer) {
     })
     return mesh
   }
-  const water=batch(take(Float32Array,1),take(Uint32Array,2),2)
-  const vertices=take(Float32Array,3)
-  const decks=batch(vertices,take(Uint32Array,4))
-  const piers=batch(take(Float32Array,5),take(Uint32Array,6))
-  const pulse=batch(take(Float32Array,7),take(Uint32Array,8))
+  const water=batch(prepared.water,2),decks=batch(prepared.decks)
+  const piers=batch(prepared.piers),pulse=batch(prepared.pulse)
+  const {vertices}=prepared.decks
   function update(view:LngLatBounds) {
     const [left,top]=project(view.getNorthWest().toArray())
     const [right,bottom]=project(view.getSouthEast().toArray())
@@ -65,5 +53,5 @@ export function geometry(bytes:ArrayBuffer) {
     const pad=Math.max(visual.cull.marginMetres,visual.cull.padding*Math.max(right-left,bottom-top))
     for(const cull of batches) cull(left-pad,top-pad,right+pad,bottom+pad)
   }
-  return {water,decks,vertices,piers,pulse,picks:take(Uint32Array,9),update}
+  return {water,decks,vertices,piers,pulse,picks:prepared.picks,update}
 }
