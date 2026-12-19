@@ -1,33 +1,24 @@
 import {linkSync,copyFileSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
 import {brotliCompressSync,constants} from 'node:zlib'
-import {delivery,archives,palette,style} from '../src/config.mjs'
-import {version,immutable} from './delivery.mjs'
+import {delivery,palette,style} from '../src/config.mjs'
+import {tileDelivery} from './delivery.mjs'
+import {build} from '../src/data/release.mjs'
 
-const dir='dist/data/tiles/'+version+'/'
-mkdirSync(dir,{recursive:true})
-const paths=[]
-for(const id of Object.keys(archives)) {
-  const file=id+'.pmtiles'
-  // Canonical names remain available for archive checks and standalone GIS use.
-  try {linkSync('dist/data/'+file,dir+file)}
-  catch {copyFileSync('dist/data/'+file,dir+file)}
-  paths.push(dir.slice(5)+file)
+const {remote,paths:urls,revision:version}=tileDelivery('production')
+// The app still serves the routing graph. Only local builds ship PMTiles bytes.
+await build(Boolean(remote))
+const paths=[...new Set(Object.values(urls))]
+if(!remote) {
+  mkdirSync('dist/data/tiles/'+version,{recursive:true})
+  for(const [id,path] of Object.entries(urls)) {
+    const file='dist/data/'+id+'.pmtiles'
+    try {linkSync(file,'dist/'+path)}
+    catch {copyFileSync(file,'dist/'+path)}
+  }
 }
 const {maxRanges,trimRanges,concurrentWrites,maxRangeBytes}=delivery
 const settings={version,paths,maxRanges,trimRanges,concurrentWrites,maxRangeBytes}
 writeFileSync('dist/sw.js','const settings='+JSON.stringify(settings)+'\n'+readFileSync('src/workers/ranges.js','utf8'))
-writeFileSync('dist/_headers',`/assets/*
-  Cache-Control: ${immutable}
-/data/tiles/*
-  Cache-Control: ${immutable}, no-transform
-  Content-Type: application/vnd.pmtiles
-/sw.js
-  Cache-Control: no-cache
-/index.html
-  Cache-Control: no-cache
-/data/metadata.json
-  Cache-Control: no-cache
-`)
 // Inline the small static layout so the loading UI can paint in the HTML
 // response. Lazy feature styles remain independently cacheable.
 const file='dist/index.html'

@@ -17,7 +17,7 @@ export const tools = {
   tippecanoe: env.TIPPECANOE || 'tippecanoe'
 }
 export const budget = {
-  threads: 4, duckdbMemory: '4GB', tileBytes: 500_000,
+  threads: 4, duckdbMemory: '4GB', tileBytes: 500_000, directoryEntries: 1024,
   simplification: 1.4, detail: 12, buffer: 5,
   downloadAttempts: 4, timeoutMs: 30 * 60_000
 }
@@ -134,10 +134,12 @@ export const visual = /** @type {const} */ ({
 
 // Detail controls. The same local coordinate frame is used for the OSM transport
 // mesh and the building tile worker. Height and floor spacing are in metres.
-const tileRoot=typeof __HYD_REVISION__!=='undefined' && import.meta.env?.PROD?'data/tiles/'+__HYD_REVISION__+'/':'data/'
+// Vite supplies resolved URLs for every reader, including shared-link lookups.
+// Node-side geometry and snapshot tests only need stable archive identifiers.
+const tilePaths=typeof __HYD_ARCHIVES__==='undefined'?{city:'city',buildings:'buildings'}:__HYD_ARCHIVES__
 export const detail = /** @type {const} */ ({
   blocks:{
-    archive:tileRoot+'buildings.pmtiles', concurrent:3,
+    archive:tilePaths.buildings, concurrent:3,
     maxHeight:220, near:16, boxArea:[1800,480,110,0], tall:30, minHeight:0.4,
     // Display colors interpolate at these height stops. Source heights stay unscaled.
     ramp:[4,25,90], districtZoom:[13,15.5], districtGain:[0.64,1],
@@ -212,7 +214,7 @@ export const analysis = /** @type {const} */ ({
 // Screen sizes are CSS pixels. The overview raster is produced offline at
 // higher resolution so the main map never needs a second WebGL context.
 export const hud = /** @type {const} */ ({
-  cityArchive:tileRoot+'city.pmtiles',updateMs:64, altitude:[10,100000], overviewWidth:448, overviewSample:3,
+  cityArchive:tilePaths.city,updateMs:64, altitude:[10,100000], overviewWidth:448, overviewSample:3,
   overview:{motorway:2.1,trunk:1.8,primary:1.35,secondary:0.94,rail:1.65},
   overviewStep:0.05, compact:760, sheetThreshold:54, mobilePixelRatio:1.5,
   shareDelay:220, maxLink:2200, coordinateDigits:7, cameraDigits:4,
@@ -235,7 +237,7 @@ export const quality = /** @type {const} */ ({
 
 export const delivery = {
   cacheSeconds:31536000, maxRanges:384, trimRanges:32, concurrentWrites:24, maxRangeBytes:524288,
-  brotliQuality:9, minCompress:256
+  brotliQuality:9, minCompress:256, probeBytes:1024, probeTimeoutMs:30000
 }
 
 // Reproducible lab workloads for scripts/profile.mjs. Time is in ms.

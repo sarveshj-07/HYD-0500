@@ -1,9 +1,36 @@
 import {readFileSync,existsSync,createReadStream,statSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {resolve,extname} from 'node:path'
-import {delivery} from '../src/config.mjs'
+import {loadEnv} from 'vite'
+import {archives,delivery} from '../src/config.mjs'
 
 export const version=createHash('sha256').update(readFileSync('data/snapshot/metadata.json')).digest('hex').slice(0,20)
+// Use the same Vite env resolution for application code, dist/data and sw.js.
+export function resolveTiles(value,production,vercel) {
+  const input=value?.trim()
+  if(!input && vercel) throw Error('Set VITE_PMTILES_URL in Vercel Project Settings > Environment Variables, then redeploy.')
+  let remote
+  if(input) {
+    const url=URL.parse(input)
+    const local=url?.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname)
+    if(!url || !(url.protocol==='https:' || (local && !vercel)) || url.username || url.password ||
+       !url.pathname.endsWith('.pmtiles') || url.href.includes('?') || url.href.includes('#')) {
+      throw Error('VITE_PMTILES_URL must be a public HTTPS .pmtiles file URL without credentials, query parameters or fragments.')
+    }
+    remote=url.href
+  }
+  const root=production?'data/tiles/'+version+'/':'data/'
+  const paths=Object.fromEntries(Object.keys(archives).map(id=>[id,remote??root+id+'.pmtiles']))
+  // Changing only the R2 filename also rotates the worker cache on activation.
+  const revision=remote?createHash('sha256').update(remote).digest('hex').slice(0,20):version
+  return {remote,paths,revision}
+}
+
+export function tileDelivery(mode) {
+  const env=loadEnv(mode,process.cwd(),'VITE_PMTILES_URL')
+  return resolveTiles(env.VITE_PMTILES_URL,mode==='production',process.env.VERCEL==='1')
+}
+
 export const immutable='public, max-age='+delivery.cacheSeconds+', immutable'
 const types={'.js':'text/javascript','.html':'text/html','.json':'application/json','.geojson':'application/geo+json','.css':'text/css','.svg':'image/svg+xml'}
 

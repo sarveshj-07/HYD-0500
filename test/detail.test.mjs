@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {closeSync,openSync,readFileSync,readSync} from 'node:fs'
-import {PMTiles} from 'pmtiles'
+import {closeSync,mkdtempSync,openSync,readFileSync,readSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {gzipSync} from 'node:zlib'
+import {join} from 'node:path'
+import {writeArchive} from '../src/data/combine.mjs'
+import {PMTiles,zxyToTileId} from 'pmtiles'
 import {bbox,detail,partBytes,zoom} from '../src/config.mjs'
 import {metresPerWorld,origin} from '../src/utils/space.mjs'
 import {buildTile} from '../src/workers/footprints.ts'
@@ -106,4 +110,33 @@ test('profiling counts a complete GL frame, resets and releases instrumentation'
   counts.dispose()
   assert.equal(gl.drawElements,draw)
   assert.equal(close,undefined)
+})
+
+test('standard PMTiles reader recovers both original HITEC layers and the city-only zoom',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'hyd-archive-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'combined.pmtiles')
+  const read=(key,bytes)=>new PMTiles({
+    getKey:()=>key,
+    getBytes:async(offset,length)=>({data:Uint8Array.from(bytes.subarray(offset,offset+length)).buffer})
+  })
+  const input=readFileSync('data/snapshot/city.pmtiles.0')
+  const city=read('city',input)
+  const metadata=await city.getMetadata()
+  metadata.vector_layers.push(...(await archive.getMetadata()).vector_layers)
+  const samples=[],tiles=new Map()
+  for(const z of [zoom.min,zoom.building,zoom.max]) {
+    const [lon,lat]=detail.benchmark.center,n=2**z
+    const x=Math.floor((lon+180)/360*n),y=Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n)
+    const parts=[Buffer.from((await city.getZxy(z,x,y)).data)]
+    if(z>=zoom.building) parts.push(Buffer.from((await archive.getZxy(z,x,y)).data))
+    samples.push({z,x,y,expected:Buffer.concat(parts)})
+    tiles.set(zxyToTileId(z,x,y),parts.map(data=>gzipSync(data)))
+  }
+  writeArchive(file,input.subarray(0,127),metadata,tiles)
+  const combined=read('combined',readFileSync(file))
+  assert.equal((await combined.getMetadata()).vector_layers.length,7)
+  for(const {z,x,y,expected} of samples) {
+    assert.deepEqual(Buffer.from((await combined.getZxy(z,x,y)).data),expected)
+  }
 })

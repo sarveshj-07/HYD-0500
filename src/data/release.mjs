@@ -57,26 +57,30 @@ export async function publish(dir,heights,inputs) {
   console.log('Verified data/snapshot. Run npm run build to assemble dist/data.')
 }
 
-async function build() {
+export async function assemble(staging,selection=files) {
   const metadata=JSON.parse(readFileSync(snapshot+'/'+metadataFile,'utf8'))
   assert.deepEqual(metadata.bbox,bbox)
+  for (const file of selection) {
+    const {bytes,sha256}=metadata.files[file]
+    async function* chunks() {
+      for (let i=0; i<Math.ceil(bytes/partBytes); i++) {
+        yield* createReadStream(snapshot+'/'+file+'.'+i)
+      }
+    }
+    const path=staging+'/'+file
+    await pipeline(chunks(),createWriteStream(path))
+    assert.equal(size(path),bytes)
+    assert.equal(await checksum(path),sha256,file+' failed SHA-256 verification')
+    console.log(file,bytes,'bytes, SHA-256 OK')
+  }
+  copyFileSync(snapshot+'/'+metadataFile,staging+'/'+metadataFile)
+}
+
+export async function build(remote=false) {
   mkdirSync('dist',{recursive:true})
   const staging=mkdtempSync('dist/.hyd-')
   try {
-    for (const file of files) {
-      const {bytes,sha256}=metadata.files[file]
-      async function* chunks() {
-        for (let i=0; i<Math.ceil(bytes/partBytes); i++) {
-          yield* createReadStream(snapshot+'/'+file+'.'+i)
-        }
-      }
-      const path=staging+'/'+file
-      await pipeline(chunks(),createWriteStream(path))
-      assert.equal(size(path),bytes)
-      assert.equal(await checksum(path),sha256,file+' failed SHA-256 verification')
-      console.log(file,bytes,'bytes, SHA-256 OK')
-    }
-    copyFileSync(snapshot+'/'+metadataFile,staging+'/'+metadataFile)
+    await assemble(staging,remote?['roads.bin']:files)
     replaceDirectory(staging,dist)
   } catch (err) {
     rmSync(staging,{recursive:true,force:true})
@@ -88,7 +92,18 @@ if (import.meta.main) {
   else if (process.argv[2]==='verify') {
     const metadata=JSON.parse(readFileSync(dist+'/'+metadataFile,'utf8'))
     assert.deepEqual(metadata.bbox,bbox)
-    assert.deepEqual(await inspect(dist),metadata.files)
+    // A remote build only publishes the graph. Verify the two input archives
+    // outside dist so a later Vercel upload cannot accidentally include them.
+    if (existsSync(dist+'/'+files[0])) assert.deepEqual(await inspect(dist),metadata.files)
+    else {
+      mkdirSync('work',{recursive:true})
+      const staging=mkdtempSync('work/verify-')
+      try {
+        await assemble(staging,files.filter(file=>file.endsWith('.pmtiles')))
+        copyFileSync(dist+'/roads.bin',staging+'/roads.bin')
+        assert.deepEqual(await inspect(staging),metadata.files)
+      } finally { rmSync(staging,{recursive:true,force:true}) }
+    }
     console.log('All archives, vector tiles, graph records and checksums passed.')
   } else throw Error('Use npm run build or npm run data:verify')
 }

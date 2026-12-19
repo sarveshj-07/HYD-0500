@@ -1,6 +1,8 @@
 # HYD-0500 · Hyderabad
 
-Phase 8 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Both PMTiles archives are self-hosted. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
+Phase 8 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Vercel serves the app and supporting files. Cloudflare R2 serves one versioned PMTiles archive over HTTP byte ranges. A clean local build can use the two bundled archives without any cloud accounts. No live map API, external glyph server, access token or tile server is needed.
+
+**[Deploy to Vercel and Cloudflare R2](DEPLOY.md)** covers the private GitHub repository, first upload, environment variables, CORS, preview URLs, custom domains and data updates.
 
 ## Run the map
 
@@ -293,7 +295,7 @@ npm run data:verify
 
 The build runs tests and strict TypeScript checks, assembles the verified data, service worker and Brotli files, then checks the bundle size. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. The controls load after the first map frame and the 3D engine starts after the native map loads. The size check lists deferred controls, visual layers and the on-demand building, search, selection and analysis workers separately.
 
-In developer tools, verify that requests for `city.pmtiles` return HTTP 206. With buildings enabled at zoom 13 or higher, `buildings.pmtiles` should also return HTTP 206 after the native map loads. In production both live under `data/tiles/<revision>/`. The driving network loads when you open Route or Reach in Drive mode or enable traffic. The Performance API exposes `hyd:map` for the rendered center and at least 60% of the requested tiles, and `hyd:complete` when both the initial MapLibre load and first complete shader pass are ready. The opening fade takes up to 150 ms. The first custom render sets `hyd:visuals`. The most recent effect starts at `hyd:reveal` and ends on the first crisp frame at `hyd:settled`. Test frame pacing and long tasks on hardware-accelerated devices. A software WebGL session cannot certify the laptop or phone budgets.
+In developer tools, verify HTTP 206 requests for the versioned file in `VITE_PMTILES_URL`. With that setting blank, the local production build requests `city.pmtiles` and, with buildings enabled at zoom 13 or higher, `buildings.pmtiles` under `data/tiles/<revision>/`. The driving network loads when you open Route or Reach in Drive mode or enable traffic. The Performance API exposes `hyd:map` for the rendered center and at least 60% of the requested tiles, and `hyd:complete` when both the initial MapLibre load and first complete shader pass are ready. The opening fade takes up to 150 ms. The first custom render sets `hyd:visuals`. The most recent effect starts at `hyd:reveal` and ends on the first crisp frame at `hyd:settled`. Test frame pacing and long tasks on hardware-accelerated devices. A software WebGL session cannot certify the laptop or phone budgets.
 
 ## Detail layers and HITEC City verification
 
@@ -401,7 +403,7 @@ MapLibre is pinned to 5.24.2. Vite consumes the source modules for tree shaking 
 
 ## Verify the data snapshot
 
-Phase 1 supplies static vector tiles and a motor-vehicle graph for **78.20° E, 17.20° N to 78.70° E, 17.60° N**. The clean build assembles the verified snapshot into `dist/data/`. It checks byte counts and SHA-256 digests before replacing the assembled data. It needs no GIS tools or source download. Git stores snapshot parts of at most 48 MiB.
+Phase 1 supplies static vector tiles and a motor-vehicle graph for **78.20° E, 17.20° N to 78.70° E, 17.60° N**. The default local build assembles the verified snapshot into `dist/data/`. With R2 configured this directory contains only the driving graph, snapshot metadata and any compressed sidecars. It checks byte counts and SHA-256 digests before replacing the assembled data. It needs no GIS tools or source download. Git stores snapshot parts of at most 48 MiB.
 
 `npm run data:verify` decompresses the PMTiles v3 directories, walks every tile entry, checks gzip and MVT structure, verifies layer names, IDs, permitted keys, road and building zoom rules, positive heights, provenance, tile byte limits and the graph's bounds, indices, lengths, speeds and directions. It compares the results and SHA-256 digests with `metadata.json`. Use `npm test` for the fast unit tests alone.
 
@@ -448,7 +450,7 @@ echo '80be1a15b212b787a4bf75c4b3803c6d896c9ae8dfce1fc983bd8656e4ca7735  work/too
 gzip -dc work/tools/spatial.gz > "$DUCKDB_EXTENSION_DIRECTORY/v1.4.4/linux_amd64/spatial.duckdb_extension"
 ```
 
-Copy `.env.example` to `.env` if executables are outside PATH. Only the source commands read this optional file. The application build uses the snapshot.
+Copy `.env.example` to `.env` if executables are outside PATH. The source commands read these optional GIS settings. Put the public tile URL in `.env.local` to test the R2 build locally.
 
 ```sh
 npm install
@@ -461,7 +463,7 @@ npm run data:verify
 - **`data:fetch`** downloads the dated [India PBF from Geofabrik](https://download.geofabrik.de/asia/india/india-261201.osm.pbf) and [Overture 2026-12-16.0 STAC index](https://stac.overturemaps.org/2026-12-16.0/collections.parquet). DuckDB selects the building partitions whose extents intersect Hyderabad. Node retrieves the selected public GeoParquet file over HTTPS. DuckDB filters row groups, repairs invalid polygons, intersects boundary footprints with the box and writes `work/hyderabad.parquet`. Input files are pinned in `src/config.mjs`. Downloads resume via HTTP ranges and cached files are rechecked.
 - **`data:generate`** requires the fetched inputs. It runs osmium's smart extract with complete ways and multipolygons, then exports filtered GeoJSON sequences. Node assigns zoom priorities and builds the graph before simplification. DuckDB computes point-on-surface positions for area POIs and joins the building sources. Tippecanoe produces both archives, including the final bbox clip of complete OSM ways. The verifier runs before `data/snapshot/` is replaced. The final steps regenerate `data/areas.geojson` and `data/visual.bin` from the original OSM geometry. Single interior anchors prevent duplicate lake and park labels at tile edges. To rebuild the mesh alone with an existing `work/city.geojsonl`, run `node src/data/mesh.mjs`. Recompile it when changing the bounds, class ordering, major roads, metro classes, miter limit, pier spacing or ramp length. The final detail compiler also writes `data/sites.geojson` and `data/platforms.json`. The former contains 21 named OSM polygon anchors selected from landmark and technology park candidates. The latter includes track alignments and duplicate station IDs. Regenerate these two files with `node --env-file-if-exists=.env src/data/details.mjs` using the intermediate OSM, city and point GeoJSON sequences. The interaction compiler generates the four files listed in Phase 5. The analysis compiler writes the three additional assets listed in Phase 6. The overview compiler produces the two assets listed in Phase 7. Commit all thirteen derived assets alongside the snapshot directory with configuration changes.
 - **`data:refresh`** runs fetch, generation and build in order. It reuses the pinned cache. Changing the snapshot date is an explicit configuration change. Retain raw inputs for archival work because providers rotate old releases. Tool versions, input dates and checksums matter. Parallel geometry processing or a different tool version may change byte ordering.
-- **`build`** assembles and validates deployable files from the committed parts. **`data:verify`** performs the full structural checks on those assembled files.
+- **`build`** assembles and validates deployable files from the committed parts. **`data:verify`** performs full structural checks on the graph and the two input archives. For an R2 build, it reconstructs the input archives in a temporary directory under `work/`. Run **`npm run data`** to build and verify the combined upload after regenerating the snapshot.
 
 ### Manual and offline inputs
 
@@ -519,30 +521,36 @@ Nodes begin at byte 24. Each node is two signed int32 values, longitude then lat
 
 Each edge connects consecutive unsimplified way nodes. Shared OSM IDs create junctions. Merely crossing in map space does not. Clipped endpoints get independent boundary nodes. Reverse one-ways are stored in the permitted direction. Explicit two-way tags override implicit motorway and roundabout rules. Motor access exclusions and reversible ways are filtered. Class speeds are estimates. This graph omits turn restrictions, conditional restrictions, traffic, schedules and pedestrian routing. The analysis worker uses this file for driving and reads a separate pedestrian graph for walking and metro access.
 
-## Static hosting
+## Vercel and R2 hosting
 
-The production build emits `dist/sw.js`, `dist/_headers` and Brotli sidecars. The Vite preview applies the same cache rules and negotiates Brotli. On other hosts configure the equivalent of the following table. For Nginx with its Brotli module enable `brotli_static on` in the text asset location. A host with built-in compression can serve the original files and compress them automatically. Preserve the original MIME type when serving a sidecar and send `Content-Encoding: br` and `Vary: Accept-Encoding`. Keep the original files for clients without Brotli.
-
-| URL relative to site | Caching |
-| --- | --- |
-| `assets/*` | Public, one year, immutable. These URLs contain content hashes. |
-| `data/tiles/<revision>/*.pmtiles` | Public, one year, immutable, no transformation. A snapshot metadata digest changes the path when either archive changes. |
-| `index.html`, `sw.js`, canonical `data/*` exports | Revalidate on each visit. Keep the service worker beside the HTML for subdirectory hosting. |
-
-The two versioned archives are hard links to the canonical exports on filesystems that support them. Some deployment tools upload separate copies. The application uses versioned paths. The canonical copies support the standalone data commands. Retain prior immutable paths for open tabs when rolling out a new snapshot.
-
-The service worker is production-only and requires HTTPS or localhost. It intercepts only explicit, bounded single ranges on the two current same-origin archives. It checks status, range, total length and returned byte count. Cache Storage rejects partial responses, so the worker stores validated slices as separate entries and reconstructs HTTP 206 on a hit. It keeps up to 384 entries, each at most 512 KiB, trimming the oldest entries in groups. Unsupported requests, disabled storage and quota errors fall back to network behavior. New revisions clear old caches under this app scope. This caches visited ranges only. Cold starts, unvisited data and analysis tools can still need a connection.
-
-Upload the whole `dist/` directory to a static origin. Keep `index.html`, the `assets/` and `data/` directories, and the license files together. Serve JavaScript and worker files with a JavaScript MIME type. Enable gzip or Brotli for JavaScript, CSS, JSON and GeoJSON. If hosting the data separately, keep all four data files under a common versioned prefix and update `hud.cityArchive`, `detail.blocks.archive` and `analysis.graph.driveFile` in `src/config.mjs`. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Serve all `assets/*.bin` files verbatim as `application/octet-stream` without a Content-Encoding header. The client unpacks internal gzip streams. Byte-range support must include `assets/street-pages-*.bin`. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
-
-Replace the example origin with the deployment directory.
+Follow [DEPLOY.md](DEPLOY.md) for the complete walkthrough. Generate the upload separately from the app build.
 
 ```sh
-curl -i -r 0-126 https://example.org/hyd/v1/city.pmtiles -o /dev/null -D -
-npm run data:check-host -- https://example.org/hyd/v1/
+npm run data
 ```
 
-The host check compares metadata and two byte ranges in each archive against the local build. For the complete website, run `npm run data:check-host -- http://127.0.0.1:4173/data/ --production` to check both canonical and revisioned files including their immutable cache headers. A full-file HTTP 200 response to a range request fails. Browser CORS policy must also permit the consuming site.
+This reconstructs the two SHA-256-verified input archives and combines MVT layers by tile ID in `src/data/combine.mjs`. It checks every output tile against the same layer, zoom, height and size rules before publishing `work/r2/hyd-<content hash>.pmtiles`. It uses the committed snapshot and Node.js. To change the underlying source data, see [Rebuild from source data](#rebuild-from-source-data). The supplied snapshot produced 152,761,252 bytes, 9,541 tiles at zooms 9–16 and a largest tile of 487,334 bytes. At zoom 13 and above, the combined tiles may include building footprints even when building rendering is off.
+
+1. Upload the generated file to a dedicated public R2 bucket. Enable GET and HEAD, permit Range and expose ETag, Content-Length and Content-Range to each allowed app origin. Preserve byte ranges and leave HTTP Content-Encoding unset on the archive.
+2. Set **`VITE_PMTILES_URL`** to the full public HTTPS URL in Vercel for Production and Preview. The city, building and shared-selection readers use this one URL. Vite and the service worker use the same environment resolution. Vercel builds fail with a configuration message if the variable is missing. A configured build omits the PMTiles bytes from `dist/`.
+3. Deploy through Vercel's GitHub integration. `vercel.json` selects Vite, `npm run build` and `dist/`, sets the security headers and caches hashed assets for one year. HTML, the worker and unversioned data revalidate. Vercel handles compression. Local Vite preview negotiates Brotli sidecars.
+4. For a new release, use a new filename, update the environment variable, and redeploy the matching app revision. Preserve the previous file for open tabs and rollback. The build embeds the URL in both the JavaScript and `sw.js`.
+
+### Verify caching and ranges
+
+On HTTPS or localhost the production service worker accepts only exact, bounded ranges on the configured archive URLs. It stores validated slices under the full versioned URL and byte offsets, then reconstructs HTTP 206 responses on cache hits. Changing the R2 filename rotates the cache. Activation deletes older revisions for the same app scope. Limits are 384 entries and 512 KiB per range. Unvisited areas and analysis data may still need connectivity. Disabled storage and quota errors fall back to the network.
+
+For a deployed app, substitute the actual R2 object URL, corresponding local file and app origin. This probes two offsets, verifies the bytes and checks CORS.
+
+```sh
+npm run data:check-host -- https://tiles.example.com/hyd-v2.pmtiles work/r2/hyd-v2.pmtiles https://your-project.vercel.app
+```
+
+For local development, copy the public URL setting from `.env.example` into `.env.local` and restart Vite. Leave it blank for the bundled snapshot. In the latter case, after `npm run build` and `npm run preview`, run the following in a second terminal with the printed port. This checks the local metadata, canonical files, revisioned paths, sample bytes and immutable cache headers.
+
+```sh
+npm run data:check-host -- http://localhost:4173/data/ --production
+```
 
 ## Credits and distribution
 

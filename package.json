@@ -7,8 +7,9 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "build": "npm test && tsc --noEmit && vite build && node src/data/release.mjs build && node scripts/compress.mjs && node scripts/budget.mjs",
+    "build": "npm test && tsc --noEmit && vite build && node scripts/compress.mjs && node scripts/budget.mjs",
     "test": "node --test test/*.test.mjs",
+    "data": "node src/data/combine.mjs",
     "data:fetch": "node --env-file-if-exists=.env src/data/sources.mjs",
     "data:generate": "node --env-file-if-exists=.env src/data/generate.mjs && node --env-file-if-exists=.env src/data/area-labels.mjs && node src/data/mesh.mjs && node --env-file-if-exists=.env src/data/details.mjs && node src/data/interaction.mjs && node --env-file-if-exists=.env src/data/analysis.mjs && node src/data/overview.mjs",
     "data:verify": "node src/data/release.mjs verify",

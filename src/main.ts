@@ -14,7 +14,7 @@ const archive=archiveProtocol(new URL(hud.cityArchive,document.baseURI).href)
 const unsupported='This map needs WebGL 2. Enable graphics acceleration in your browser or open the map on a supported device.'
 let failed=false
 let dispose:(()=>void)|undefined
-const timeout=window.setTimeout(()=>fail('The local map took too long to respond. Check your connection and try again.'),performanceBudget.loadTimeout)
+const timeout=window.setTimeout(()=>fail('The map took too long to respond. Check your connection and try again.'),performanceBudget.loadTimeout)
 
 function fail(reason:string) {
   if (failed) return

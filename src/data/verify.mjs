@@ -111,8 +111,9 @@ function inspectTile(buffer, layers, z) {
       else if (field===34) values.push(value(layer.block()))
       else layer.skip(field&7)
     }
-    const info=layers.get(id)
-    assert(info && features.length, 'Unknown or empty layer '+id)
+    assert(id && features.length, 'Unknown or empty layer '+id)
+    const info=layers.get(id)??{minzoom:Infinity,maxzoom:-Infinity}
+    layers.set(id,info)
     info.minzoom=Math.min(info.minzoom,z)
     info.maxzoom=Math.max(info.maxzoom,z)
     for (const key of keys) assert(allowed.has(key), 'Unexpected tag '+key)
@@ -122,7 +123,7 @@ function inspectTile(buffer, layers, z) {
 
 const zoomOf = id => Math.floor(Math.log2(id * 3 + 1)/2)
 
-export function inspectArchive(path, name) {
+export function readArchive(path,name,onTile) {
   const b=readFileSync(path)
   assert.equal(b.toString('ascii',0,7),'PMTiles')
   assert.equal(b[7],3)
@@ -131,9 +132,8 @@ export function inspectArchive(path, name) {
   const section = i => b.subarray(uint(i),uint(i)+uint(i+8))
   assert.equal(uint(56)+uint(64),b.length)
   const metadata=JSON.parse(gunzipSync(section(24)))
-  const layers=new Map(metadata.vector_layers.map(({id,fields}) =>
-    [id,{id,fields,minzoom:Infinity,maxzoom:-Infinity}]))
-  assert.deepEqual([...layers.keys()].sort(),[...archives[name]].sort())
+  const expected=name==='combined'?Object.values(archives).flat():archives[name]
+  assert.deepEqual(metadata.vector_layers.map(layer=>layer.id).sort(),[...expected].sort())
   let tiles=0, maxTileBytes=0
   const leaves=section(40), contents=section(56)
   function visit(dir,depth) {
@@ -148,16 +148,27 @@ export function inspectArchive(path, name) {
       assert(r.length>0 && r.length<=budget.tileBytes && end<=contents.length)
       maxTileBytes=Math.max(maxTileBytes,r.length)
       tiles+=r.run
-      for (let z=zoomOf(r.id); z<=zoomOf(r.id+r.run-1); z++) {
-        assert(z>=b[100] && z<=b[101])
-        inspectTile(contents.subarray(r.offset,end),layers,z)
-      }
+      assert(zoomOf(r.id)>=b[100] && zoomOf(r.id+r.run-1)<=b[101])
+      onTile(r,contents.subarray(r.offset,end))
     }
   }
   visit(section(8),0)
   assert.equal(tiles,uint(72))
   assert.equal(b[100], name==='buildings' ? zoom.building : zoom.min)
   assert.equal(b[101],zoom.max)
-  for (const info of layers.values()) assert(info.minzoom<=info.maxzoom)
-  return {tiles,maxTileBytes,minzoom:b[100],maxzoom:b[101],layers:[...layers.values()]}
+  return {tiles,maxTileBytes,minzoom:b[100],maxzoom:b[101],header:b.subarray(0,127),metadata}
+}
+
+export function inspectArchive(path,name) {
+  const layers=new Map()
+  const {tiles,maxTileBytes,minzoom,maxzoom,metadata}=readArchive(path,name,(r,data)=>{
+    for(let z=zoomOf(r.id);z<=zoomOf(r.id+r.run-1);z++) inspectTile(data,layers,z)
+  })
+  const results=metadata.vector_layers.map(({id,fields})=>{
+    const info=layers.get(id)
+    assert(info,'Missing MVT layer '+id)
+    return {id,fields,...info}
+  })
+  assert.equal(results.length,layers.size)
+  return {tiles,maxTileBytes,minzoom,maxzoom,layers:results}
 }

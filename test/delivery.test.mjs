@@ -4,10 +4,11 @@ import test from 'node:test'
 import {runInNewContext} from 'node:vm'
 import {delivery} from '../src/config.mjs'
 import {compileQueue} from '../src/core/compile.ts'
+import {immutable,resolveTiles} from '../scripts/delivery.mjs'
 
-function worker() {
+function worker(path='data/tiles/a/city.pmtiles') {
   const scope='https://example.org/hyd/'
-  const file=scope+'data/tiles/a/city.pmtiles'
+  const file=new URL(path,scope).href
   const events={},entries=new Map(),deleted=[]
   const cache={
     async put(k,v){assert.equal(v.status,200);entries.set(k,v)},
@@ -29,7 +30,7 @@ function worker() {
   }
   const self={registration:{scope},addEventListener(key,value){events[key]=value},clients:{claim:async()=>{}}}
   runInNewContext(readFileSync('src/workers/ranges.js','utf8'),{
-    self,caches,fetch,Headers,Response,URL,settings:{...delivery,paths:['data/tiles/a/city.pmtiles'],version:'a',maxRanges:3,trimRanges:1}
+    self,caches,fetch,Headers,Response,URL,settings:{...delivery,paths:[path],version:'a',maxRanges:3,trimRanges:1}
   })
   async function request(range,options={},url=file) {
     const waits=[]
@@ -100,4 +101,44 @@ test('startup shader queue drains without blocking and releases fences on cancel
   control.abort()
   assert.equal(live,0)
   assert.equal(canvas.hydLinks,undefined)
+})
+
+test('Vercel build, security and cache headers match the production assets',()=>{
+  const config=JSON.parse(readFileSync('vercel.json','utf8'))
+  assert.equal(config.framework,'vite')
+  assert.equal(config.buildCommand,'npm run build')
+  assert.equal(config.outputDirectory,'dist')
+  const headers=path=>Object.fromEntries(config.headers
+    .filter(rule=>new RegExp('^'+rule.source+'$').test(path))
+    .flatMap(rule=>rule.headers.map(h=>[h.key,h.value])))
+  for(const path of ['/','/index.html','/sw.js','/data/roads.bin','/assets/app-abcd.js']) {
+    const h=headers(path)
+    assert.equal(h['X-Content-Type-Options'],'nosniff')
+    assert.equal(h['Referrer-Policy'],'strict-origin-when-cross-origin')
+    assert.equal(h['Cache-Control'],path.startsWith('/assets/')?immutable:'no-cache')
+  }
+})
+
+test('public tile URLs override every reader and rotate the cache by filename',async()=>{
+  const v1='https://tiles.example.org/hyd-v1.pmtiles'
+  const v2=v1.replace('v1','v2')
+  const a=resolveTiles(v1,true,true),b=resolveTiles(v2,true,true)
+  assert.deepEqual(a.paths,{city:v1,buildings:v1})
+  assert.deepEqual(resolveTiles(' '+v2+' ',false,false).paths,b.paths)
+  assert.notEqual(a.revision,b.revision)
+  const w=worker(v2),range='bytes=2-3'
+  assert.equal(await w.request(range,{},v1),undefined)
+  for(let i=0;i<2;i++) assert.equal((await w.request(range)).status,206)
+  assert.equal(w.calls,1)
+  assert.deepEqual([...w.entries.keys()],[v2+'?range=2-3'])
+})
+
+test('missing or unsafe Vercel settings fail before publishing, local builds work offline',()=>{
+  for(const value of [undefined,'','  ','./city.pmtiles','https://tiles.example.org/',
+    'http://localhost:4190/x.pmtiles','https://user:password@example.org/x.pmtiles',
+    'https://example.org/x.pmtiles?token=secret','https://example.org/x.pmtiles#frag']) {
+    assert.throws(()=>resolveTiles(value,true,true),/VITE_PMTILES_URL/)
+  }
+  assert.deepEqual(resolveTiles('',false,false).paths,{city:'data/city.pmtiles',buildings:'data/buildings.pmtiles'})
+  assert.match(resolveTiles(undefined,true,false).paths.city,/^data\/tiles\/[a-f0-9]{20}\/city\.pmtiles$/)
 })

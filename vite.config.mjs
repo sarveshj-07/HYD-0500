@@ -1,6 +1,6 @@
 import {engine} from './scripts/engine.mjs'
 import {readFileSync} from 'node:fs'
-import {preview,version} from './scripts/delivery.mjs'
+import {preview,tileDelivery} from './scripts/delivery.mjs'
 import {defineConfig} from 'vite'
 import {resolve} from 'node:path'
 import {shaderAssets} from './src/shaders/pack.mjs'
@@ -9,10 +9,10 @@ import {shaderAssets} from './src/shaders/pack.mjs'
 // TypeScript declarations must not overwrite these views in either Vite transform.
 const fields={typescript:{removeClassFieldsWithoutInitializer:true},assumptions:{setPublicClassFields:true}}
 
-export default defineConfig({
+export default defineConfig(({mode})=>({
   base:'./',
   define:{
-    __HYD_REVISION__:JSON.stringify(version),
+    __HYD_ARCHIVES__:JSON.stringify(tileDelivery(mode).paths),
     __HYD_DUPLICATES__:JSON.stringify(JSON.parse(readFileSync('data/platforms.json','utf8')).duplicates)
   },
   oxc:fields,
@@ -51,4 +51,4 @@ export default defineConfig({
   ],
   build:{target:'es2022',license:{fileName:'licenses.md'},manifest:true,chunkSizeWarningLimit:1000,assetsInlineLimit:0},
   worker:{format:'es'}
-})
+}))

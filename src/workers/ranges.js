@@ -41,6 +41,8 @@ async function save(cache,key,response,range) {
   }
 }
 async function serve(event,range) {
+  // The full allowlisted URL includes the versioned R2 filename. Two releases
+  // can have identical byte offsets with entirely different tile contents.
   const request=event.request,key=request.url+'?range='+range.start+'-'+range.end
   let cache
   try {
