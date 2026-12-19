@@ -7,9 +7,18 @@
   <title>HYD-0500 · Hyderabad</title>
   <link rel="icon" href="./src/ui/mark.svg">
   <link rel="stylesheet" href="./src/ui/shell.css">
+  <link rel="stylesheet" href="./src/ui/interaction.css">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="magnify" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="saved" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></symbol>
+    <symbol id="aerial" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM10 3v18M10 11h11M3 15h7"/></symbol>
+    <symbol id="iso" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zm0 20V12L3 7m9 5 9-5"/></symbol>
+    <symbol id="street" viewBox="0 0 24 24"><path d="m2 21 7-13h6l7 13M12 12v1m0 4v3M2 13V4h4v4m12 0V4h4v9"/></symbol>
+    <symbol id="spin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse transform="rotate(-28 12 12)" cx="12" cy="12" rx="11" ry="6"/><circle cx="16" cy="5" r="2" fill="currentColor"/></symbol>
+    <symbol id="route" viewBox="0 0 24 24"><path d="M9 5h8a3.5 3.5 0 1 1 0 7H7a3.5 3.5 0 1 0 0 7h9m-2-3 4 3-4 3"/><circle cx="6" cy="5" r="2.5"/></symbol>
+    <symbol id="rings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1"/></symbol>
     <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></symbol>
     <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5L2 7Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
     <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M12 11v5.2m0-9v.5" stroke-width="2.3"/></symbol>
@@ -46,18 +55,59 @@
     <div id="map"></div>
     <div class="shade" aria-hidden="true"></div>
     <div id="overlays" hidden>
+      <div id="finder" role="search">
+        <div class="search-bar">
+          <svg class="icon" aria-hidden="true"><use href="#magnify"/></svg>
+          <input id="search" type="text" role="combobox" placeholder="Search Hyderabad" aria-label="Search Hyderabad" aria-keyshortcuts="/" autocomplete="off" spellcheck="false" aria-controls="choices" aria-expanded="false" aria-autocomplete="list">
+          <kbd aria-hidden="true">/</kbd>
+          <button id="clear-query" hidden aria-label="Clear search"><svg class="icon"><use href="#x"/></svg></button>
+          <button id="bookmarks" aria-label="Bookmarks" title="Bookmarks (B)" aria-keyshortcuts="B" aria-controls="choices" aria-expanded="false"><svg class="icon"><use href="#saved"/></svg></button>
+        </div>
+        <div id="results" hidden>
+          <div id="result-title" role="status"></div>
+          <ul id="choices" role="listbox" aria-labelledby="result-title"></ul>
+        </div>
+      </div>
       <aside class="drawer left" aria-label="Layers">
-        <button id="layers-button" class="toggle" aria-expanded="false" aria-controls="layers-panel">
-          <svg class="icon"><use href="#layers"/></svg>Layers<svg class="icon arrow"><use href="#down"/></svg>
+        <button id="layers-button" aria-keyshortcuts="L" aria-label="Layers" class="toggle" aria-expanded="false" aria-controls="layers-panel">
+          <svg class="icon"><use href="#layers"/></svg><span>Layers</span><svg class="icon arrow"><use href="#down"/></svg>
         </button>
         <div id="layers-panel" class="panel" role="region" aria-labelledby="layers-button" hidden></div>
       </aside>
       <aside class="drawer right" aria-label="Map info">
-        <button id="info-button" class="toggle" aria-expanded="false" aria-controls="info-panel">
-          <svg class="icon"><use href="#info"/></svg>Map info<svg class="icon arrow"><use href="#down"/></svg>
+        <button id="info-button" aria-keyshortcuts="I" aria-label="Map info" class="toggle" aria-expanded="false" aria-controls="info-panel">
+          <svg class="icon"><use href="#info"/></svg><span>Map info</span><svg class="icon arrow"><use href="#down"/></svg>
         </button>
-        <div id="info-panel" class="panel" role="region" aria-labelledby="info-button" hidden></div>
+        <div id="info-panel" class="panel" role="region" aria-labelledby="info-button" hidden>
+          <div id="feature" hidden>
+            <div class="card-head"><span id="kind"></span><button id="deselect" aria-label="Clear selection"><svg class="icon"><use href="#x"/></svg></button></div>
+            <h2 id="feature-name" tabindex="-1"></h2>
+            <dl id="attributes"></dl>
+            <div class="actions">
+              <button id="route-from"><svg class="icon"><use href="#route"/></svg>Route from here</button>
+              <button id="iso-from"><svg class="icon"><use href="#rings"/></svg>Isochrone from here</button>
+            </div>
+            <p>Sets a starting point on the map. Route and travel time calculations are unavailable.</p>
+          </div>
+          <div id="metrics"></div>
+        </div>
       </aside>
+      <div class="map-marker" id="hover-mark" aria-hidden="true" hidden></div>
+      <div class="map-marker" id="selected-mark" aria-hidden="true" hidden></div>
+      <div id="crosshair" aria-hidden="true" hidden><svg class="icon"><use href="#focus"/></svg></div>
+      <div id="tip" aria-hidden="true" hidden></div>
+      <div class="sr-only" id="notice" role="status" aria-live="polite"></div>
+      <div class="map-marker" id="start-mark" aria-hidden="true" hidden></div>
+      <div id="origin" hidden>
+        <button id="locate-start" title="Center on origin"><svg class="icon"><use href="#pin"/></svg><span id="origin-name"></span></button>
+        <button id="remove-start" aria-label="Clear origin"><svg class="icon"><use href="#x"/></svg></button>
+      </div>
+      <div id="views" role="group" aria-label="Camera presets">
+        <button aria-label="Top-down" title="Top-down (1)" aria-keyshortcuts="1" aria-pressed="false"><svg class="icon"><use href="#aerial"/></svg><span>Top-down</span></button>
+        <button aria-label="Isometric" title="Isometric (2)" aria-keyshortcuts="2" aria-pressed="false"><svg class="icon"><use href="#iso"/></svg><span>Isometric</span></button>
+        <button aria-label="Street-level" title="Street-level (3)" aria-keyshortcuts="3" aria-pressed="false"><svg class="icon"><use href="#street"/></svg><span>Street-level</span></button>
+        <button aria-label="Orbit" title="Orbit (4)" aria-keyshortcuts="4" aria-pressed="false"><svg class="icon"><use href="#spin"/></svg><span>Orbit</span></button>
+      </div>
       <div class="navigation" role="group" aria-label="Map navigation">
         <button id="north" aria-label="Reset north and level the map" title="Reset north and pitch">
           <svg id="dial" viewBox="0 0 56 56" aria-hidden="true">
@@ -115,7 +165,12 @@
       <div><dt>Zoom</dt><dd>Scroll, pinch or <kbd>+</kbd> <kbd>−</kbd></dd></div>
       <div><dt>Rotate</dt><dd>Right-drag or <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dd></div>
       <div><dt>Tilt</dt><dd>Right-drag or <kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
-      <div><dt>Highlight road</dt><dd>Hover or tap, <kbd>Esc</kbd> to clear</dd></div>
+      <div><dt>Inspect</dt><dd>Hover, click or tap</dd></div>
+      <div><dt>Map cursor</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> · Shift for precision</dd></div>
+      <div><dt>Select / clear</dt><dd><kbd>Enter</kbd> / <kbd>Esc</kbd></dd></div>
+      <div><dt>Search / bookmarks</dt><dd><kbd>/</kbd> / <kbd>B</kbd></dd></div>
+      <div><dt>Layers / info</dt><dd><kbd>L</kbd> / <kbd>I</kbd></dd></div>
+      <div><dt>Camera views</dt><dd><kbd>1</kbd> to <kbd>4</kbd> · Esc stops orbit</dd></div>
       <div><dt>Initial view</dt><dd><kbd>Home</kbd></dd></div>
     </dl>
     <p>On touchscreens, twist two fingers to rotate or slide both together to tilt.</p>

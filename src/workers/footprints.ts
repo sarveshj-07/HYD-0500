@@ -1,19 +1,22 @@
 import {ShapeUtils,Vector2} from 'three'
 import {Cursor} from '../utils/protobuf.mjs'
-import {detail,zoom} from '../config.mjs'
+import {insert} from '../utils/spatial.mjs'
+import type {Attributes} from '../core/features'
+import {detail,zoom,interaction} from '../config.mjs'
 import {origin,metresPerWorld} from '../utils/space.mjs'
 
 const c=detail.blocks
 const decoder=new TextDecoder()
 type Ring=Vector2[]
 export type Tile={z:number,x:number,y:number}
-export type Payload={vertices:Float32Array,indices:Uint32Array,footprints:number,maxHeight:number}
+type RecordRange={first:number,count:number,id:number,tags:Attributes}
+export type Payload={records:RecordRange[],grid:Map<number,number[]>,byId:Map<number,RecordRange[]>,vertices:Float32Array,indices:Uint32Array,footprints:number,maxHeight:number}
 
 function value(bytes:Uint8Array) {
   const cursor=new Cursor(bytes)
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
   switch(cursor.number()>>3) {
-    case 1: return Number(decoder.decode(cursor.block()))
+    case 1: return decoder.decode(cursor.block())
     case 2: return view.getFloat32(cursor.pos,true)
     case 3: return view.getFloat64(cursor.pos,true)
     case 4: case 5: return cursor.number()
@@ -101,7 +104,9 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
   const v:number[]=[],idx:number[]=[]
   let footprints=0,maxHeight=0
 
-  function extrude(rings:Ring[],extent:number,height:number,seed:number) {
+  const records:RecordRange[]=[],grid=new Map<number,number[]>(),byId=new Map<number,RecordRange[]>()
+  function extrude(rings:Ring[],extent:number,height:number,id:number,tags:Attributes) {
+    const seed=id%c.maxSeed,first=idx.length
     const scale=metresPerWorld/(extent*world)
     const outer=rings[0]!
     if(height<c.tall && ShapeUtils.area(outer)*scale*scale<minArea) return
@@ -140,18 +145,29 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
         a=b
       }
     }
+    const record={id,first,count:idx.length-first,tags}
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity
+    for(const p of roof) {
+      const px=left+p.x*scale,py=top+p.y*scale
+      x0=Math.min(x0,px);y0=Math.min(y0,py);x1=Math.max(x1,px);y1=Math.max(y1,py)
+    }
+    insert(grid,interaction.cell,x0,y0,x1,y1,records.length)
+    records.push(record)
+    const ranges=byId.get(id)
+    if(ranges) ranges.push(record)
+    else byId.set(id,[record])
     footprints++
     maxHeight=Math.max(maxHeight,height)
   }
 
-  // Parse only the building layer, numeric height values and polygon commands.
+  // Parse only the building layer, card attributes and polygon commands.
   const tile=new Cursor(bytes)
   while(!tile.done) {
     const field=tile.number()
     if(field!==26) {tile.skip(field&7); continue}
     const layer=new Cursor(tile.block())
     let name='',extent=4096
-    const keys:string[]=[],values:number[]=[],features:Uint8Array[]=[]
+    const keys:string[]=[],values:(string|number)[]=[],features:Uint8Array[]=[]
     while(!layer.done) {
       const tag=layer.number()
       if(tag===10) name=decoder.decode(layer.block())
@@ -162,10 +178,10 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
       else layer.skip(tag&7)
     }
     if(name!=='buildings') continue
-    const heightKey=keys.indexOf('height')
     for(const bytes of features) {
       const feature=new Cursor(bytes)
-      let id=0,height=NaN,path:Uint8Array|undefined
+      const attrs:Attributes={}
+      let id=0,path:Uint8Array|undefined
       while(!feature.done) {
         const tag=feature.number()
         if(tag===8) id=feature.number()
@@ -173,14 +189,15 @@ export function buildTile({x,y,z}:Tile,bytes:Uint8Array):Payload {
           const tags=new Cursor(feature.block())
           while(!tags.done) {
             const key=tags.number(),index=tags.number()
-            if(key===heightKey) height=values[index]!
+            attrs[keys[key]!]=values[index]!
           }
         } else if(tag===34) path=feature.block()
         else feature.skip(tag&7)
       }
+      const height=Number(attrs.height)
       if(path && Number.isFinite(height) && height>=c.minHeight)
-        for(const polygon of polygons(path)) extrude(polygon,extent,height,id%c.maxSeed)
+        for(const polygon of polygons(path)) extrude(polygon,extent,height,id,attrs)
     }
   }
-  return {vertices:new Float32Array(v),indices:new Uint32Array(idx),footprints,maxHeight}
+  return {records,grid,byId,vertices:new Float32Array(v),indices:new Uint32Array(idx),footprints,maxHeight}
 }

@@ -7,6 +7,13 @@ export function element<T extends HTMLElement=HTMLElement>(id:string):T {
   return node as T
 }
 
+export function setDrawer(name?:'layers'|'info') {
+  for(const key of ['layers','info']) {
+    element(key+'-button').setAttribute('aria-expanded',String(key===name))
+    element(key+'-panel').hidden=key!==name
+  }
+}
+
 export function setupShell() {
   const root=document.documentElement
   for (const [token,value] of Object.entries(palette)) root.style.setProperty('--'+token,value)
@@ -41,22 +48,23 @@ export function setupShell() {
     full.setAttribute('aria-label',full.title)
   },{signal})
 
-  const buttons=['layers','info'].map(name=>element(name+'-button'))
-  function expand(selected?:HTMLElement) {
-    for(const button of buttons) {
-      const open=button===selected
-      button.setAttribute('aria-expanded',String(open))
-      element(button.getAttribute('aria-controls')!).hidden=!open
-    }
+  for(const name of ['layers','info'] as const) {
+    const button=element(name+'-button')
+    button.onclick=()=>setDrawer(button.getAttribute('aria-expanded')==='true'?undefined:name)
   }
-  for (const button of buttons) button.onclick=()=>expand(button.getAttribute('aria-expanded')==='true'?undefined:button)
   document.addEventListener('pointerdown',e=>{
-    if (!(e.target as Element).closest('.drawer')) expand()
+    if (!(e.target as Element).closest('.drawer')) setDrawer()
   },{signal})
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape') expand()
-    if(e.key==='?' && !dialog.open) dialog.showModal()
-    if(e.key==='Home' && !dialog.open) {
+    if(e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return
+    const target=e.target as HTMLElement
+    if(e.key==='Escape') {
+      target.closest('.drawer')?.querySelector<HTMLElement>('.toggle')?.focus()
+      setDrawer()
+    }
+    if(target.matches('input,textarea,select') || target.isContentEditable) return
+    if(e.key==='?') dialog.showModal()
+    if(e.key==='Home') {
       e.preventDefault()
       element('home').click()
     }

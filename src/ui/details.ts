@@ -1,5 +1,6 @@
 import type {Map as CityMap} from 'maplibre-gl'
-import {detail,style,zoom} from '../config.mjs'
+import {roadOpacity} from '../layers/base'
+import {detail,style,zoom,interaction} from '../config.mjs'
 import {element} from './shell'
 import type {Metrics} from '../layers/buildings'
 
@@ -12,7 +13,8 @@ const swatch=(id:string)=>'<i class="sample '+id+'"></i>'
 
 export function setupDetails(map:CityMap) {
   const active={roads:true,rail:true,blocks:true,water:true,parks:true,poi:true,labels:true}
-  const drawer=element('layers-panel'),info=element('info-panel')
+  const opacity={roads:1,rail:1,blocks:1,water:1,parks:1,poi:1,labels:1}
+  const drawer=element('layers-panel'),info=element('metrics')
   const legend=element('legend'),toggle=element('legend-toggle'),body=element('legend-body')
   const reduced=matchMedia('(max-width:'+detail.ui.mobileWidth+'px), (max-height:'+detail.ui.compactHeight+'px)')
   let expanded=!reduced.matches,night=false,failed=false,rendered='',last=-Infinity
@@ -27,8 +29,13 @@ export function setupDetails(map:CityMap) {
   layout()
   reduced.addEventListener('change',resize)
   element('credits').onclick=()=>element<HTMLDialogElement>('sources').showModal()
-  drawer.innerHTML=groups.map(key=>`<label class="layer-option">${swatch(key)}${titles[key]}
-    <input id="show-${key}" type="checkbox" role="switch" checked></label>`).join('')+
+  const presets=Object.entries(interaction.presets)
+  drawer.innerHTML='<div id="presets" role="group" aria-label="Layer presets">'+presets.map(([label])=>
+    '<button aria-pressed="false">'+label+'</button>').join('')+'</div>'+
+    groups.map(key=>`<div class="layer-row"><label class="layer-option">${swatch(key)}${titles[key]}
+    <input id="show-${key}" type="checkbox" role="switch" checked></label>
+    <div class="opacity"><input id="alpha-${key}" type="range" min="0" max="100" step="${interaction.opacityStep}" value="100"
+      aria-label="${titles[key]} opacity"><span id="value-${key}">100%</span></div></div>`).join('')+
     `<label class="lighting">Windows<select id="windows" aria-label="Building window lighting"><option value="auto">Auto · IST</option><option value="day">Day</option><option value="night">Night</option></select></label>`
   info.innerHTML=`<h2>Building layer</h2><dl>${['Detail','Tiles','Footprints','Draw calls','Triangles','Windows'].map(
     (label,i)=>'<div><dt>'+label+'</dt><dd id="metric-'+i+'">—</dd></div>').join('')}</dl>
@@ -76,7 +83,33 @@ export function setupDetails(map:CityMap) {
     if(html!==rendered) {body.innerHTML=html;rendered=html}
   }
   const labelFields=new Map<string,unknown>()
-  function apply(group:Group) {
+  for(const id of ['station-markers','poi-markers','site-markers'])
+    labelFields.set(id,map.getLayoutProperty(id,'text-field'))
+  const presetButtons=element('presets').querySelectorAll('button')
+  const switches=groups.map(id=>element<HTMLInputElement>('show-'+id))
+  const sliders=groups.map(id=>element<HTMLInputElement>('alpha-'+id))
+  let elevated=false,frame=0
+  const previousAlpha={...opacity}
+  function apply(force=false) {
+    frame=0
+    const changed=new Set<Group>()
+    groups.forEach((id,i)=>{
+      const slider=sliders[i]!,input=switches[i]!
+      const value=slider.valueAsNumber
+      const disabled=!input.checked || input.disabled
+      if(slider.disabled!==disabled) slider.disabled=disabled
+      if(slider.getAttribute('aria-valuetext')!==value+'%') {
+        slider.setAttribute('aria-valuetext',value+'%')
+        element('value-'+id).textContent=value+'%'
+      }
+      const amount=slider.disabled?0:value/100
+      if(amount!==opacity[id]) changed.add(id)
+      opacity[id]=amount
+      active[id]=amount>0
+    })
+    presets.forEach(([,values],i)=>presetButtons[i]!.setAttribute('aria-pressed',String(
+      groups.every((key,j)=>opacity[key]===values[j]))))
+    if(!force && !changed.size) return
     const layers:Record<string,boolean>={
       roads:active.roads,'road-names':active.labels&&active.roads,
       'rail-casing':active.rail,rail:active.rail,metro:active.rail,stations:active.rail,
@@ -87,26 +120,69 @@ export function setupDetails(map:CityMap) {
     for(const [id,on] of Object.entries(layers)) {
       if((map.getLayoutProperty(id,'visibility')!=='none')!==on) map.setLayoutProperty(id,'visibility',on?'visible':'none')
     }
-    if(group==='labels') for(const id of ['station-markers','poi-markers','site-markers']) {
-      if(!labelFields.has(id)) labelFields.set(id,map.getLayoutProperty(id,'text-field'))
-      map.setLayoutProperty(id,'text-field',active.labels?labelFields.get(id):'')
-    }
-    if(group==='water' || group==='parks')
+    if(active.labels!==(previousAlpha.labels>0)) for(const [id,text] of labelFields)
+      map.setLayoutProperty(id,'text-field',active.labels?text:'')
+    if(active.water!==(previousAlpha.water>0) || active.parks!==(previousAlpha.parks>0))
       map.setFilter('area-labels',active.parks===active.water?null:['==',['get','lake'],active.water])
+    // Keep zoom expressions outermost and apply each opacity exactly once.
+    const paint=(id:string,key:string,value:unknown)=>map.setPaintProperty(id,key+'-opacity',value)
+    const {roads,rail,labels,parks,water,poi}=opacity
+    if(force || changed.has('roads') || changed.has('rail')) {
+      for(const id of ['roads','rail-casing','rail','metro']) {
+        const amount=id==='roads'?['*',roads,roadOpacity()]:rail
+        paint(id,'line',elevated?['case',['>', ['get','offset_m'],0],0,amount]:amount)
+      }
+    }
+    if(changed.has('rail')) {
+      const dot=['step',['zoom'],rail,n.metroIcon,['case',['==',['get','metro'],true],0,rail],n.railIcon,0]
+      paint('stations','circle',dot)
+      paint('stations','circle-stroke',dot)
+    }
+    if(changed.has('parks')) paint('parks','fill',style.parkAlpha*parks)
+    if(changed.has('water')) {
+      paint('water','fill',water)
+      for(const id of ['shore','rivers','streams']) paint(id,'line',water)
+    }
+    const relabel=changed.has('labels')
+    if(relabel) paint('areas','text',labels)
+    if(relabel || changed.has('roads')) paint('road-names','text',roads*labels)
+    for(const id of ['station-markers','poi-markers','site-markers']) {
+      const key=id==='station-markers'?'rail':'poi',alpha=key==='rail'?rail:poi
+      if(relabel || changed.has(key)) paint(id,'text',labels*alpha)
+      if(changed.has(key)) paint(id,'icon',alpha)
+    }
+    if(relabel || changed.has('water') || changed.has('parks'))
+      for(const key of ['text','icon']) paint('area-labels',key,['case',['get','lake'],water*labels,parks*labels])
+    Object.assign(previousAlpha,opacity)
     lighting.disabled=!active.blocks || failed
     legendRows()
+    drawer.dispatchEvent(new Event('hyd:layers'))
     last=-Infinity
     map.triggerRepaint()
   }
-  for(const id of groups) {
-    const input=element<HTMLInputElement>('show-'+id)
-    input.onchange=()=>{active[id]=input.checked; apply(id)}
+  function schedule() {
+    if(!frame) frame=requestAnimationFrame(()=>apply())
   }
+  presetButtons.forEach((button,i)=>button.onclick=()=>{
+    groups.forEach((_id,j)=>{
+      const amount=presets[i]![1][j]!
+      switches[j]!.checked=amount>0 && !switches[j]!.disabled
+      sliders[j]!.value=String((amount || 1)*100)
+    })
+    schedule()
+  })
+  groups.forEach((_id,i)=>{
+    const input=switches[i]!,slider=sliders[i]!
+    input.onchange=()=>{if(input.checked && !slider.valueAsNumber) slider.value='100';schedule()}
+    slider.oninput=schedule
+  })
+  apply()
   function failure() {
     failed=true
     element<HTMLInputElement>('show-blocks').disabled=true
     element<HTMLInputElement>('show-blocks').checked=false
     lighting.disabled=true
+    schedule()
     const message=document.createElement('p')
     message.setAttribute('role','status')
     message.className='detail-warning'
@@ -119,7 +195,7 @@ export function setupDetails(map:CityMap) {
   function metrics(values:Metrics,submitted?:Submitted,force=false) {
     previous=values
     previousFrame=submitted
-    if(info.hidden) return
+    if(info.hidden || element('info-panel').hidden) return
     const settling=map.isMoving() || values.waiting>0
     if(!force && settling && performance.now()-last<detail.ui.updateMs) return
     if(submitted) {
@@ -143,7 +219,8 @@ export function setupDetails(map:CityMap) {
   element('info-button').addEventListener('click',showInfo)
   map.on('zoom',legendRows)
   legendRows()
-  return {active,get night(){return night},failure,metrics,dispose() {
+  return {active,opacity,raise(){elevated=true;cancelAnimationFrame(frame);apply(true)},get night(){return night},failure,metrics,dispose() {
+    cancelAnimationFrame(frame)
     element('info-button').removeEventListener('click',showInfo)
     map.off('zoom',legendRows)
     reduced.removeEventListener('change',resize)

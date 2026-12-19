@@ -1,8 +1,10 @@
 import type {Map as CityMap} from 'maplibre-gl'
 import {Box3,BufferAttribute,BufferGeometry,BackSide,Frustum,GLSL3,InterleavedBuffer,
   InterleavedBufferAttribute,Mesh,RawShaderMaterial,type Camera,type WebGLRenderer} from 'three'
-import {building,detail,palette,zoom} from '../config.mjs'
-import {metresPerWorld,origin,project} from '../utils/space.mjs'
+import {candidates,intersection} from '../utils/spatial.mjs'
+import type {Feature,Ray} from '../core/features'
+import {building,interaction,detail,palette,zoom} from '../config.mjs'
+import {metresPerWorld,origin,project,geographic} from '../utils/space.mjs'
 import type {Request,Result} from '../workers/buildings'
 import type {Tile,Payload} from '../workers/footprints'
 import vertexShader from '../shaders/visual/building.vert?raw'
@@ -11,10 +13,11 @@ import {fade,rgb,uniform} from './shader'
 
 const cfg=detail.blocks
 type Job={key:string,tile:Tile,distance:number}
-type Cached={mesh?:Mesh,bytes:number,triangles:number,footprints:number,maxHeight:number}
+type Cached={data:Payload,mesh?:Mesh,bytes:number,triangles:number,footprints:number,maxHeight:number}
 export type Metrics={tiles:number,footprints:number,triangles:number,drawCalls:number,waiting:number,lod:string}
 export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
   const u={
+    accent:uniform(rgb(palette.selected)),tintStrength:uniform(0),opacity:uniform(1),
     low:uniform(rgb(palette.blockLow)),middle:uniform(rgb(palette.blockMid)),high:uniform(rgb(palette.blockHigh)),
     stops:uniform([...cfg.ramp]),windowColor:uniform(rgb(palette.window)),seed:uniform([...cfg.seed]),
     shade:uniform([cfg.wallAmbient,cfg.wallLight,cfg.baseShade,cfg.roofGain]),
@@ -24,7 +27,7 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
   }
   const material=new RawShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines:{},
     // The south-positive Mercator Y axis flips MVT triangle winding.
-    side:BackSide,glslVersion:GLSL3,depthTest:true,depthWrite:true,transparent:false,forceSinglePass:true})
+    side:BackSide,glslVersion:GLSL3,depthTest:true,depthWrite:true,transparent:true,forceSinglePass:true})
   const cache=new Map<string,Cached>(),wanted=new Set<string>(),inFlight=new Set<string>()
   const frustum=new Frustum(),box=new Box3()
   const stats:Metrics={tiles:0,footprints:0,triangles:0,drawCalls:0,waiting:0,lod:'Off'}
@@ -32,8 +35,9 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
   const send=(request:Request)=>worker!.postMessage(request)
   const changed=()=>{dirty=true}
   map.on('move',changed)
-  function cacheEntry({vertices,indices,footprints,maxHeight}:Payload) {
-    const entry:Cached={triangles:indices.length/3,footprints,maxHeight,bytes:vertices.byteLength+indices.byteLength}
+  function cacheEntry(data:Payload) {
+    const {vertices,indices,footprints,maxHeight}=data
+    const entry:Cached={data,triangles:indices.length/3,footprints,maxHeight,bytes:vertices.byteLength+indices.byteLength+footprints*interaction.indexBytesPerRecord}
     if(indices.length) {
       const array=new InterleavedBuffer(vertices,7)
       const geometry=new BufferGeometry().setIndex(new BufferAttribute(indices,1))
@@ -124,7 +128,23 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
     pump()
   }
   let wasActive=false
-  function draw(renderer:WebGLRenderer,enabled:boolean,night:boolean) {
+  function pick(ray:Ray) {
+    let best:Feature|undefined
+    for(const key of wanted) {
+      const data=cache.get(key)?.data
+      if(!data?.footprints) continue
+      for(const i of candidates(data.grid,interaction.cell,ray,Math.min(data.maxHeight,ray.ceiling))) {
+        const record=data.records[i]!
+        const z=intersection(data,record,ray)
+        if(z>=0 && (!best || z>best.z)) best={kind:'building',id:record.id,tags:record.tags,
+          center:geographic(ray.x+z*ray.dx,ray.y+z*ray.dy),z}
+      }
+    }
+    return best
+  }
+  function draw(renderer:WebGLRenderer,opacity:number,night:boolean,highlights:Set<number>) {
+    const enabled=opacity>0
+    u.opacity.value=opacity
     const level=map.getZoom(),z=Math.min(zoom.max,Math.floor(level))
     const active=enabled && !broken && z>=zoom.building
     if(dirty || active!==wasActive) {
@@ -148,9 +168,23 @@ export function buildingTiles(map:CityMap,camera:Camera,failed:()=>void) {
       stats.drawCalls++
       stats.footprints+=tile.footprints
       stats.triangles+=tile.triangles
+      // Reuse the resident mesh. Only the matching index ranges are resubmitted.
+      for(const id of highlights) {
+        const ranges=tile.data.byId.get(id)
+        if(!ranges) continue
+        u.tintStrength.value=interaction.buildingTint
+        for(const {first,count} of ranges) {
+          tile.mesh.geometry.setDrawRange(first,count)
+          renderer.render(tile.mesh,camera)
+          stats.drawCalls++
+          stats.triangles+=count/3
+        }
+        tile.mesh.geometry.setDrawRange(0,Infinity)
+        u.tintStrength.value=0
+      }
     }
   }
-  return {draw,stats,dispose() {
+  return {draw,pick,stats,dispose() {
     map.off('move',changed)
     worker?.terminate()
     for(const entry of cache.values()) entry.mesh?.geometry.dispose()

@@ -87,7 +87,7 @@ export const performanceBudget = {
 }
 export const camera = {
   longitude:78.4652, compactLongitude:78.474, compactWidth:760, latitude:17.417, zoom:13.03, pitch:25, bearing:0,
-  maxPitch:65, maxZoom:19, duration:300, zoomStep:1, northSnap:5
+  maxPitch:68, maxZoom:20, duration:300, zoomStep:1, northSnap:5
 }
 
 export const style = /** @type {const} */ ({
@@ -165,4 +165,20 @@ export const detail = /** @type {const} */ ({
     base:0.28, track:0.38, lineWidth:0.085, end:2, tickStep:6, tickWidth:0.32, tickGain:0.18},
   ui:{mobileWidth:760, compactHeight:640, updateMs:250},
   benchmark:{center:[78.383232,17.448967],zoom:16.55,pitch:55,bearing:-32}
+})
+
+// Distances in local metres, input tolerances in CSS pixels, camera times in ms.
+export const interaction = /** @type {const} */ ({
+  bookmarkZoom:[16.1,15,13.7,17.5],
+  hoverMs:75, cell:48, deckCell:240, indexBytesPerRecord:256, cursorStep:20, fineStep:2,
+  buildingTint:0.86, roadPage:512, opacityStep:1,
+  search:{delay:90, limit:7, maxLength:72, edits:2, minFuzzy:4, secondEdit:7},
+  flight:{duration:1800,curve:1.5,pitch:44,bearing:-24,place:15.6,site:17,park:15},
+  views:{duration:900,isoPitch:53,isoBearing:-35,streetPitch:68,streetZoom:19.2,
+    orbitPitch:56,orbitSpeed:6,orbitDistance:120,orbitStep:30},
+  presets:{
+    'Transit':[0.24,1,0,0.65,0.35,0,1],
+    'Roads only':[1,0,0,0,0,0,0],
+    'Full city':[1,1,1,1,1,1,1]
+  }
 })

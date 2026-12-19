@@ -7,12 +7,13 @@ uniform vec2 viewport;
 uniform vec4 widths[CLASS_COUNT]; // rgb and half-width in CSS pixels
 uniform vec4 deck; // vertical exaggeration, casing, rim, rim light
 uniform vec2 visible;
-uniform float platformWidth;
+uniform float platformWidth, selectedRoad;
 uniform float zoom, feather, expand, metresPerPixel, depthBias;
 out vec2 world;
 out float arc;
 out float across;
 flat out vec4 paint;
+flat out float alpha;
 void main() {
   world = position.xy;
   arc = info.x;
@@ -40,10 +41,12 @@ void main() {
   point.xy += miter*radius*metresPerPixel;
   vec4 clip = projectionMatrix*vec4(point,1.);
 #endif
-#if defined(HIGHLIGHT) || defined(PULSE)
+#if defined(PULSE)
   // Prevent coplanar overlays from flickering against their parent deck.
   clip.z -= depthBias*clip.w;
+#elif defined(DECK)
+  clip.z -= selectedRoad*depthBias*clip.w;
 #endif
-  float enabled = info.y < float(RAIL_CLASS) ? visible.x : visible.y;
-  gl_Position = zoom < info.z || enabled<.5 ? vec4(2.,2.,2.,1.) : clip;
+  alpha = info.y < float(RAIL_CLASS) ? visible.x : visible.y;
+  gl_Position = zoom < info.z || alpha<=0. ? vec4(2.,2.,2.,1.) : clip;
 }

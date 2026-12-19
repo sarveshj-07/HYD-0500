@@ -1,6 +1,6 @@
 import {Map as MapLibreMap, MercatorCoordinate, addProtocol, removeProtocol, setWorkerUrl, setWorkerCount} from 'maplibre-gl'
 import {loadVisuals,loadMesh} from './lazy'
-import {setupDetails} from '../ui/details'
+import type {setupInteractions} from '../ui/interactions'
 import {setupMode} from '../ui/mode'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url'
 import type {archiveProtocol} from './archive'
@@ -35,13 +35,12 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
   const requested=new Set<string>()
   const received=new Set<string>()
   const mode=setupMode()
-  let details:ReturnType<typeof setupDetails>|undefined
+  let ui:Promise<ReturnType<typeof setupInteractions>|undefined>
   const loading=new AbortController()
   let closeVisuals:(()=>void)|undefined
   const dispose=()=>{
     loading.abort()
     mode.dispose()
-    details?.dispose()
     closeVisuals?.()
     map.remove()
     removeProtocol('pmtiles')
@@ -71,8 +70,10 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     map.off('render',onFrame)
     progress(100,'Map ready')
     setupNavigation(map)
-    details=setupDetails(map)
     performance.mark('hyd:map')
+    ui=import('../ui/interactions').then(module=>{
+      if(!loading.signal.aborted) return module.setupInteractions(map,loading.signal)
+    })
   }
   // Release input only on an actual rendered frame with the center and most of
   // the initial tiles available. Peripheral tiles can finish in the background.
@@ -85,13 +86,13 @@ export function openMap(protocol:ReturnType<typeof archiveProtocol>,progress:Pro
     protocol.clear()
     performance.mark('hyd:complete')
     const {signal}=loading
-    Promise.all([loadVisuals(),loadMesh(signal)]).then(([module,bytes])=>{
-      if(!signal.aborted) closeVisuals=module.install(map,mode,details!,bytes)
+    Promise.all([loadVisuals(),loadMesh(signal),ui,ui.then(api=>api?.directory)]).then(([module,bytes,api,directory])=>{
+      if(!signal.aborted && api && directory) closeVisuals=module.install(map,mode,api.details,bytes,directory)
     }).catch(error=>{
       if(signal.aborted) return
       console.error(error)
       mode.dispose()
-      details?.failure()
+      ui.then(api=>api?.details.failure()).catch(()=>fail('Map controls could not be loaded. Reload to retry.'))
       const controls=document.querySelector<HTMLElement>('.modes')!
       controls.textContent='Visual effects unavailable'
       controls.setAttribute('role','status')

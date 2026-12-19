@@ -8,7 +8,7 @@ import type {Map as CityMap, CustomLayerInterface,CustomRenderMethodInput} from 
 import {visual,style,palette,detail} from '../config.mjs'
 import {metresPerWorld,origin,interpolate} from '../utils/space.mjs'
 import {profile} from '../core/profile'
-import {roadOpacity} from './base'
+import type {Directory} from '../core/features'
 import {bounds,geometry,plane} from './mesh'
 import {highlights} from './highlight'
 import type {setupMode} from '../ui/mode'
@@ -23,7 +23,7 @@ import revealFragment from '../shaders/visual/reveal.frag?raw'
 
 const {road:r,deck:d,water:w,grid:g,fog:f,reveal:t}=visual
 const platformStyle=detail.platform
-export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:ReturnType<typeof setupDetails>,bytes:ArrayBuffer) {
+export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:ReturnType<typeof setupDetails>,bytes:ArrayBuffer,directory:Directory) {
   const data=geometry(bytes)
   let dirty=true
   const moved=()=>{dirty=true}
@@ -46,7 +46,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
   const widths=new Float32Array(widthStops.length*4)
   style.roads.forEach((c,i)=>widths.set(rgb(palette[c.name]).map(x=>x*c.opacity),4*i))
   for(let i=style.roads.length;i<widthStops.length;i++) widths.set(rgb(palette.rail),i*4)
-  const selection=highlights(map,data,camera.projectionMatrix,widths,()=>details.active.roads)
+  const selection=highlights(map,data,camera.projectionMatrix,widths,details,directory,blocks)
   const ground=plane(bounds)
   const screen=plane([-1,-1,1,1])
   const u={
@@ -57,7 +57,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     sparkle:uniform([w.distortion,w.crest,w.shimmer,w.weave]),waterFade:uniform(0),
     trackStyle:uniform([platformStyle.base,platformStyle.track,platformStyle.lineWidth,platformStyle.halfLength-platformStyle.end]),
     platformTicks:uniform([platformStyle.tickStep,platformStyle.tickWidth,platformStyle.tickGain]),
-    visible:uniform([1,1]),platformWidth:uniform(detail.platform.width),platformEdge:uniform(rgb(palette.railLight)),
+    selectedRoad:uniform(0),platformTint:uniform(0),visible:uniform([1,1]),platformWidth:uniform(detail.platform.width),platformEdge:uniform(rgb(palette.railLight)),
     widths:uniform(widths),deck:uniform([d.exaggeration,d.edge,d.rim,d.rimLight]),feather:uniform(r.aa),
     metresPerPixel:uniform(1),depthBias:uniform(r.depthBias),
     expand:uniform(0),intensity:uniform(1),pulse:uniform([r.pulsePeriod,r.pulseFraction,r.pulseSpeed,r.pulseGain]),
@@ -88,7 +88,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
   const deck=pass(data.decks,roadVertex,roadFragment,'DECK',true,true)
   const platform=pass(stations,roadVertex,roadFragment,'PLATFORM',true,true)
   const pulse=pass(data.pulse,roadVertex,roadFragment,'PULSE',true)
-  const highlight=pass(data.decks,roadVertex,roadFragment,'HIGHLIGHT',true)
+  const highlight=pass(data.decks,roadVertex,roadFragment,'DECK',true)
   const reveal=pass(screen,screenVertex,revealFragment)
   let renderer:WebGLRenderer|undefined
   let cinematic=false,ready=false,start=-Infinity,lastZoom=-1
@@ -104,6 +104,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       data.update(map.getBounds())
       dirty=false
     }
+    u.waterFade.value=details.opacity.water*fade(w.zoomFade,map.getZoom())
     timer?.frame(now,cinematic && !document.hidden)
     if(cinematic && start===Infinity) {
       start=now
@@ -125,7 +126,6 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
       widthStops.forEach((stops,i)=>{widths[4*i+3]=interpolate(stops,zoom)!/2})
       u.gridStrength.value[0]=fade(g.finer,zoom)
       u.gridStrength.value[1]=fade(g.fadeIn,zoom)*(1-fade(g.fadeOut,zoom))
-      u.waterFade.value=fade(w.zoomFade,zoom)
       u.wave.value[0]=w.wavelength*(1-(1-w.fineScale)*fade(w.nearFade,zoom))
     }
     renderer.resetState()
@@ -148,23 +148,36 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
     renderer!.resetState()
     const zoom=u.zoom.value
     const {rail,roads}=details.active
-    u.visible.value[0]=Number(roads)
-    u.visible.value[1]=Number(rail)
+    u.visible.value[0]=details.opacity.roads
+    u.visible.value[1]=details.opacity.rail
     if(roads||rail) draw('shadows',shadow,d.shadow,d.shadowAlpha)
     const measure=timer?.start('buildings')
-    blocks.draw(renderer!,details.active.blocks,details.night)
+    blocks.draw(renderer!,details.opacity.blocks,details.night,selection.buildings)
     if(measure) timer!.end()
     timer?.buildings(blocks.stats)
     const pillars=fade(d.pierZoom,zoom)
     if((roads||rail) && pillars) draw('piers',piers,d.pierWidth/2,pillars*d.pierOpacity)
     if(roads||rail) draw('decks',deck,d.edge)
-    if(rail && zoom>=detail.platform.minZoom) draw('platforms',platform)
+    if(rail && zoom>=detail.platform.minZoom) {
+      draw('platforms',platform)
+      if(selection.platformRanges.size) {
+        u.platformTint.value=1
+        for(const start of selection.platformRanges) {
+          stations.setDrawRange(start,6)
+          draw('station-highlight',platform)
+        }
+        u.platformTint.value=0
+        stations.setDrawRange(0,Infinity)
+      }
+    }
     const strength=fade(r.pulseFade,zoom)
     if(cinematic && roads && strength) draw('pulse',pulse,r.pulseExpand,strength)
-    if(roads && selection.shape) {
-      highlight.geometry=selection.shape
+    if(roads) for(const shape of selection.shapes) {
+      u.selectedRoad.value=1
+      highlight.geometry=shape
       u.halo.value[2]=cinematic?r.glowAlpha:0
       draw('highlight',highlight,r.selectionWidth+(cinematic?r.glow:0))
+      u.selectedRoad.value=0
     }
     if(cinematic && map.getPitch()>0) draw('fog',fog)
   }
@@ -216,8 +229,7 @@ export function install(map:CityMap,mode:ReturnType<typeof setupMode>,details:Re
   layer('transport-3d',transport,'stations')
   layer('layer-reveal',finish,undefined,'2d')
   // Retain the native fallback until the complete local mesh is available.
-  for(const id of ['roads','rail-casing','rail','metro'])
-    map.setPaintProperty(id,'line-opacity',['case',['>', ['get','offset_m'],0],0,id==='roads'?roadOpacity():1])
+  details.raise()
 
   return ()=>{
     document.removeEventListener('visibilitychange',wake)

@@ -18,14 +18,15 @@ const shell=mainBytes('index.html')
 const engine=mainBytes('src/core/map.ts')
 const main=shell+engine
 console.log(`Initial JS (gzip): ${shell} B shell + ${engine} B map = ${main} B / ${performanceBudget.gzip} B`)
+console.log('Deferred controls:',mainBytes('src/ui/interactions.ts'),'B gzip')
 const lazy=mainBytes("src/layers/visuals.ts")
 console.log("Deferred Three.js and visual passes:",lazy,"B gzip")
 let workers=0
 for(const [key,item] of Object.entries(manifest)) {
   if(item.isWorker || key.endsWith('/maplibre-gl-csp-worker.js')) {
     const bytes=size(item.file)
-    if(item.src==='src/workers/buildings.ts') {
-      console.log('Deferred geometry worker:',item.file,bytes,'B gzip')
+    if(['src/workers/buildings.ts','src/workers/search.ts'].includes(item.src)) {
+      console.log('Deferred worker:',item.file,bytes,'B gzip')
       continue
     }
     workers+=bytes

@@ -1,133 +1,168 @@
-import type {Map as CityMap, MapMouseEvent, Point, MapSourceDataEvent} from 'maplibre-gl'
-import {Matrix4} from 'three'
-import {visual} from '../config.mjs'
-import {normal,project,roadIndex} from '../utils/space.mjs'
-import {ribbon,type geometry} from './mesh'
+import type {Map as CityMap,MapMouseEvent} from 'maplibre-gl'
+import type {BufferGeometry,Matrix4} from 'three'
+import {interaction as cfg} from '../config.mjs'
+import {platforms} from '../../data/platforms.json'
+import {featureName,type Directory} from '../core/features'
+import {setupCard,mark,position} from '../ui/card'
+import {element} from '../ui/shell'
+import type {setupDetails} from '../ui/details'
+import type {geometry} from './mesh'
+import type {buildingTiles} from './buildings'
+import {createPicker,type Hit} from './picking'
+import {streets} from './streets'
 
-type Data=ReturnType<typeof geometry>
-type Hit={id:number,start?:number,length?:number}
-export function highlights(map:CityMap,{vertices,picks}:Data,matrix:Matrix4,widths:Float32Array,enabled:()=>boolean) {
-  const canvas=map.getCanvas()
-  let current:Hit|undefined, pinned=false
-  let shape:ReturnType<typeof ribbon>|undefined
-  let frame=0
-  let previous:Point|undefined
-
-  // MapLibre's line hit test is at z=0. Pick raised decks in their actual
-  // projected position using the same matrix and altitude scale as the shader.
-  function pickRaised(p:Point,r:number) {
-    const m=matrix.elements, w=canvas.clientWidth/2,h=canvas.clientHeight/2,zoom=map.getZoom()
-    let best:Hit|undefined,nearest=Infinity
-    for(let i=0;i<picks.length;i+=3) {
-      const start=picks[i+1]!,length=picks[i+2]!
-      if(vertices[start*8+7]!>zoom) continue
-      const radius=r+widths[vertices[start*8+6]!*4+3]!
-      let ax=0,ay=0
-      for(let j=0;j<length;j++) {
-        const v=start*8+j*16
-        const x=vertices[v]!,y=vertices[v+1]!,z=vertices[v+2]!*visual.deck.exaggeration
-        const cw=m[3]!*x+m[7]!*y+m[11]!*z+m[15]!
-        const bx=(1+(m[0]!*x+m[4]!*y+m[8]!*z+m[12]!)/cw)*w-p.x
-        const by=(1-(m[1]!*x+m[5]!*y+m[9]!*z+m[13]!)/cw)*h-p.y
-        if(j && cw>0) {
-          const dx=bx-ax,dy=by-ay
-          const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1)))
-          const d=(ax+t*dx)**2+(ay+t*dy)**2
-          if(d<=radius*radius && d<nearest) {
-            best={id:picks[i]!,start,length}
-            nearest=d
-          }
-        }
-        ax=bx
-        ay=by
-      }
-    }
-    return best
+type Point={x:number,y:number}
+export function highlights(map:CityMap,data:ReturnType<typeof geometry>,matrix:Matrix4,widths:Float32Array,
+  details:ReturnType<typeof setupDetails>,directory:Directory,blocks:ReturnType<typeof buildingTiles>) {
+  const canvas=map.getCanvas(),tip=element('tip'),cross=element('crosshair')
+  const events=new AbortController(),{signal}=events
+  const hoverMark=element('hover-mark'),selectedMark=element('selected-mark')
+  const {pick,decks}=createPicker(map,data,matrix,widths,details,directory,blocks.pick)
+  const paths=streets(data,directory,decks)
+  const buildings=new Set<number>()
+  const platformRanges=new Set<number>()
+  const stations=new Map(platforms.map(({id},i)=>[id,i*6]))
+  const shapes=new Set<BufferGeometry>()
+  let hovered:Hit|undefined,selected:Hit|undefined,keyboard:Point|undefined
+  let preview:BufferGeometry|undefined,pinned:BufferGeometry|undefined
+  let pending:AbortController|undefined,timer=0
+  const width=()=>canvas.width/map.getPixelRatio(),height=()=>canvas.height/map.getPixelRatio()
+  const showCard=setupCard(map,()=>select(),signal)
+  const pointFeature=(f?:Hit)=>f?.kind==='poi' || f?.kind==='station'?f.center:undefined
+  function markers() {
+    if(hovered) mark(map,hoverMark,pointFeature(hovered))
+    if(selected) mark(map,selectedMark,pointFeature(selected))
   }
-  function pick(point:Point,touch:boolean) {
-    if(!enabled()) return
-    const {x,y}=point
-    const r=touch?visual.road.touchRadius:visual.road.pickRadius
-    const elevated=pickRaised(point,r)
-    if(elevated) return elevated
-    const opts={layers:['roads']}
-    const ground=(f:{properties:Record<string,unknown>})=>!(Number(f.properties.offset_m)>0)
-    const hit=map.queryRenderedFeatures(point,opts).find(ground)??
-      map.queryRenderedFeatures([[x-r,y-r],[x+r,y+r]],opts).find(ground)
-    if(typeof hit?.id==='number') return {id:hit.id}
-  }
-  function mesh(hit:Hit) {
-    const v:number[]=[],indices:number[]=[]
-    function strip(base:number,count:number) {
-      for(let i=base;i<base+2*(count-1);i+=2) indices.push(i,i+1,i+2,i+2,i+1,i+3)
+  function update() {
+    buildings.clear()
+    platformRanges.clear()
+    shapes.clear()
+    for(const f of [selected,hovered]) {
+      if(f?.kind==='building') buildings.add(f.id)
+      if(f?.kind==='station' && stations.has(f.id)) platformRanges.add(stations.get(f.id)!)
     }
-    if(hit.start!==undefined && hit.length!==undefined) {
-      strip(0,hit.length)
-      return ribbon(vertices.subarray(hit.start*8,(hit.start+2*hit.length)*8),new Uint32Array(indices))
-    }
-    // Cover every visible tile fragment of the selected native OSM way.
-    const features=map.queryRenderedFeatures(undefined,{layers:['roads'],filter:['==',['id'],hit.id]})
-    for(const {geometry:g,properties} of features) {
-      const kind=roadIndex(String(properties.highway))
-      const lines=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]
-      for(const line of lines) {
-        const points=line.map(project)
-        strip(v.length/8,points.length)
-        for(let i=0;i<points.length;i++) {
-          const [nx,ny]=normal(points,i)
-          for(const side of [-1,1]) v.push(...points[i]!,0,nx*side,ny*side,0,kind,0)
-        }
-      }
-    }
-    if(indices.length) return ribbon(new Float32Array(v),new Uint32Array(indices))
-  }
-  function select(hit?:Hit,force=false) {
-    if(!force && current?.id===hit?.id) return
-    shape?.dispose()
-    current=hit
-    shape=hit?mesh(hit):undefined
-    canvas.style.cursor=shape?'pointer':''
+    if(pinned) shapes.add(pinned)
+    if(preview) shapes.add(preview)
+    hoverMark.hidden=!hovered
+    selectedMark.hidden=!selected
+    markers()
     map.triggerRepaint()
   }
-  function hover(event:MapMouseEvent) {
-    if(pinned || map.isMoving()) return
-    previous=event.point
-    if(!frame) frame=requestAnimationFrame(()=>{
-      frame=0
-      if(previous && !pinned && !map.isMoving()) select(pick(previous,false))
+  function resetHover() {
+    clearTimeout(timer)
+    if(!hovered) return
+    hovered=undefined
+    tip.hidden=true
+    canvas.style.cursor=''
+    preview?.dispose()
+    preview=undefined
+    update()
+  }
+  function inspect(point:Point,keys=false) {
+    clearTimeout(timer)
+    timer=window.setTimeout(()=>{
+      if(map.isMoving()) return
+      const hit=pick(point)
+      if(!hit) {
+        if(keys) element('notice').textContent='No feature at cursor'
+        resetHover()
+        return
+      }
+      if(hit.id!==hovered?.id || hit.kind!==hovered.kind) {
+        hovered=hit
+        preview?.dispose()
+        preview=hit.kind==='road' && (selected?.kind!=='road' || selected.id!==hit.id)?paths.fragment(hit):undefined
+        tip.textContent=featureName(hit)
+        canvas.style.cursor='pointer'
+        if(keys) element('notice').textContent=tip.textContent
+        update()
+      }
+      tip.hidden=false
+      tip.classList.toggle('reverse',point.x>width()/2)
+      tip.classList.toggle('below',point.y<height()/2)
+      position(tip,point.x,point.y)
+    },cfg.hoverMs)
+  }
+  function select(hit?:Hit,keys=false) {
+    resetHover()
+    pending?.abort()
+    pinned?.dispose()
+    selected=hit
+    pinned=hit?.kind==='road'?paths.fragment(hit):undefined
+    showCard(hit,keys)
+    update()
+    if(hit?.kind!=='road') return
+    const load=pending=new AbortController()
+    paths.full(hit.id,load.signal).then(shape=>{
+      if(load.signal.aborted || !shape) {shape?.dispose();return}
+      pinned?.dispose()
+      pinned=shape
+      update()
+    }).catch(error=>{
+      if(load.signal.aborted) return
+      console.error(error)
+      element('notice').textContent='Full street unavailable. Showing the picked segment.'
     })
   }
-  function click(event:MapMouseEvent) {
-    const hit=pick(event.point,matchMedia('(pointer: coarse)').matches)
-    pinned=Boolean(hit && (!pinned || hit.id!==current?.id))
-    select(pinned?hit:undefined)
+  function click(e:MapMouseEvent) {
+    const touch=matchMedia('(pointer: coarse)').matches
+    select(pick(e.point,touch))
   }
-  function leave() {previous=undefined; if(!pinned) select()}
-  function refresh() {if(pinned && current && current.start===undefined) select(current,true)}
-  function loaded(e:MapSourceDataEvent) {
-    if(e.sourceId==='city' && e.isSourceLoaded && e.tile) refresh()
+  function hover(e:MapMouseEvent) {
+    if(!map.isMoving() && !e.originalEvent.buttons) inspect(e.point)
   }
-  function clear(e:KeyboardEvent) {if(e.key==='Escape') {pinned=false; leave()}}
-  document.addEventListener('keydown',clear)
+  function moveCursor(dx=0,dy=0) {
+    const w=width(),h=height()
+    keyboard={x:Math.max(0,Math.min(w,(keyboard?.x??w/2)+dx)),y:Math.max(0,Math.min(h,(keyboard?.y??h/2)+dy))}
+    cross.hidden=false
+    position(cross,keyboard.x,keyboard.y)
+    inspect(keyboard,true)
+  }
+  function hideCursor() {keyboard=undefined;cross.hidden=true;resetHover()}
+  function refresh() {if(keyboard) moveCursor()}
+  canvas.setAttribute('aria-label','Hyderabad map. Arrows pan, Shift and arrows rotate or tilt. W A S D move cursor, Enter inspects. Press ? for help.')
+  canvas.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight Home W A S D Enter')
+  canvas.addEventListener('focus',()=>{if(canvas.matches(':focus-visible')) moveCursor()},{signal})
+  canvas.addEventListener('pointerdown',hideCursor,{signal})
+  canvas.addEventListener('blur',hideCursor,{signal})
+  canvas.addEventListener('keydown',e=>{
+    if(e.ctrlKey || e.altKey || e.metaKey) return
+    const key=e.key.toLowerCase(),step=e.shiftKey?cfg.fineStep:cfg.cursorStep
+    if(key==='enter') select(pick(keyboard??{x:width()/2,y:height()/2}),true)
+    else if(['w','a','s','d'].includes(key)) moveCursor(key==='a'?-step:key==='d'?step:0,key==='w'?-step:key==='s'?step:0)
+    else return
+    e.preventDefault()
+  },{signal})
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && !document.querySelector('dialog[open]')) {
+      const restore=document.activeElement?.closest('#feature')
+      select()
+      if(restore) canvas.focus()
+      hideCursor()
+    }
+  },{signal})
+  element('layers-panel').addEventListener('hyd:layers',()=>{
+    resetHover()
+    if(selected && !details.active[({road:'roads',building:'blocks',station:'rail',poi:'poi'} as const)[selected.kind]]) select()
+  },{signal})
   map.on('mousemove',hover)
   map.on('click',click)
-  map.on('mouseout',leave)
-  map.on('movestart',leave)
+  map.on('mouseout',resetHover)
+  map.on('movestart',resetHover)
+  map.on('move',markers)
   map.on('moveend',refresh)
-  map.on('sourcedata',loaded)
-  return {
-    get shape(){return shape},
-    dispose() {
-      cancelAnimationFrame(frame)
-      document.removeEventListener('keydown',clear)
-      map.off('mousemove',hover)
-      map.off('click',click)
-      map.off('mouseout',leave)
-      map.off('movestart',leave)
-      map.off('moveend',refresh)
-      map.off('sourcedata',loaded)
-      canvas.style.cursor=''
-      shape?.dispose()
-    }
-  }
+  return {shapes,buildings,platformRanges,dispose() {
+    clearTimeout(timer)
+    events.abort()
+    pending?.abort()
+    map.off('mousemove',hover)
+    map.off('click',click)
+    map.off('mouseout',resetHover)
+    map.off('movestart',resetHover)
+    map.off('move',markers)
+    map.off('moveend',refresh)
+    canvas.style.cursor=''
+    pinned?.dispose()
+    preview?.dispose()
+  }}
 }

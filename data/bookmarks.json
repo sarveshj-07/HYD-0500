@@ -1,0 +1,38 @@
+[
+  {
+    "name": "HITEC City",
+    "kind": "Area",
+    "center": [
+      78.3834535,
+      17.4508058
+    ],
+    "zoom": 16.1
+  },
+  {
+    "name": "Durgam Cheruvu",
+    "kind": "Lake",
+    "center": [
+      78.3897305,
+      17.4310553
+    ],
+    "zoom": 15
+  },
+  {
+    "name": "Hussain Sagar",
+    "kind": "Lake",
+    "center": [
+      78.475421,
+      17.4229113
+    ],
+    "zoom": 13.7
+  },
+  {
+    "name": "Charminar",
+    "kind": "Landmark",
+    "center": [
+      78.4746421,
+      17.3616024
+    ],
+    "zoom": 17.5
+  }
+]

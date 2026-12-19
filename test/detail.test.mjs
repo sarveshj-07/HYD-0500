@@ -30,8 +30,19 @@ for(const z of [zoom.building,zoom.max]) test('HITEC City z'+z+' has indexed, cl
   const [lng,lat]=detail.benchmark.center,n=2**z
   const x=Math.floor((lng+180)/360*n),y=Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n)
   const tile=await archive.getZxy(z,x,y)
-  const {vertices,indices,footprints,maxHeight}=buildTile({x,y,z},new Uint8Array(tile.data))
+  const {vertices,indices,footprints,maxHeight,records,grid,byId}=buildTile({x,y,z},new Uint8Array(tile.data))
   assert(footprints>0 && maxHeight>0 && maxHeight<=detail.blocks.maxHeight)
+  assert.equal(records.length,footprints)
+  assert.equal(new Set([...grid.values()].flat()).size,footprints)
+  let offset=0
+  for(const record of records) {
+    assert(byId.get(record.id).includes(record))
+    assert.equal(record.first,offset)
+    assert(record.tags.height>0)
+    assert(['default','overture','osm','levels'].includes(record.tags.height_source))
+    offset+=record.count
+  }
+  assert.equal(offset,indices.length)
   assert(vertices.every(Number.isFinite))
   assert.equal(indices.length%3,0)
   assert(indices.every(i=>i<vertices.length/7))

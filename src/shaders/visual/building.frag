@@ -1,6 +1,8 @@
 precision highp float;
 in vec2 wall;
 flat in vec3 surface;
+uniform vec3 accent;
+uniform float tintStrength, opacity;
 uniform vec3 low, middle, high, stops, windowColor, seed;
 uniform vec4 shade; // ambient, directional, base falloff, roof brightness
 uniform vec4 style; // zoom gain, night gain, cornice depth, cornice brightness
@@ -13,10 +15,10 @@ void main() {
   float h=surface.x;
   vec3 tint = mix(low,middle,smoothstep(stops.x,stops.y,h));
   tint = mix(tint,high,smoothstep(stops.y,stops.z,h));
-  tint *= style.x*style.y;
+  tint = mix(tint*style.x*style.y,accent,tintStrength);
   if(surface.y<0.) {
     float tone = fract(sin(surface.z)*seed.z)-.5;
-    pixel = vec4(tint*(shade.w+finish.y*tone),1.);
+    pixel = vec4(tint*(shade.w+finish.y*tone),opacity);
     return;
   }
 
@@ -39,5 +41,5 @@ void main() {
     float lit = step(random,glass.y)*aperture.x*aperture.y;
     color = mix(color,windowColor,glass.x*glass.w*fade*lit);
   }
-  pixel = vec4(color,1.);
+  pixel = vec4(color,opacity);
 }

@@ -47,3 +47,9 @@ export function normal(line,index) {
   const scale=(index===0||index===line.length-1?1:Math.min(visual.road.miterLimit,2/length))/length
   return [nx*scale,ny*scale]
 }
+
+/** Invert the local Mercator offset without rounding screen positions.
+ * @param {number} x @param {number} y @returns {[number,number]} */
+export function geographic(x,y) {
+  return [lon+x/(radius*rad),Math.atan(Math.sinh(north-y/radius))/rad]
+}

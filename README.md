@@ -1,6 +1,6 @@
 # HYD-0500 · Hyderabad
 
-Phase 4 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Both PMTiles archives are self-hosted. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
+Phase 5 uses strict TypeScript and Vite. MapLibre GL JS renders the city and adaptive labels. Three.js renders extruded buildings, elevated transit and visual effects on the same WebGL 2 canvas. Both PMTiles archives are self-hosted. The browser fetches byte ranges, worker scripts, map style assets and label anchors from the same static origin. No live map API, external glyph server, access token or tile server is needed.
 
 ## Run the map
 
@@ -17,6 +17,63 @@ Open the local URL printed by Vite. Use `npm run dev` for development with hot r
 - The compass levels the view and points north. The target button or Home returns to the initial view near Hussain Sagar. Use ? for shortcuts. The status bar follows the camera. Layers changes the map contents and window lighting. Map info shows live rendering counts. Escape closes either drawer.
 - A progress screen covers initialization. A WebGL 2 failure displays recovery instructions. Reduced-motion preferences disable the reveal animation and camera button transitions. Screen width determines the initial longitude to keep the lake in view.
 
+## Phase 5 interactions
+
+Use the regular URL for Hussain Sagar or append `?profile=hitec` to start at HITEC City. These checks work against the production preview.
+
+| Task | Pointer or touch | Keyboard |
+| --- | --- | --- |
+| Inspect a feature | Pause over a road, building, station or POI. Click or tap to pin it and open Map info. | Tab to the map. Use W A S D to move the cursor, Shift for two-pixel steps and Enter to inspect. Tab through the card actions. |
+| Clear selection | Click empty map space or the × in the card. Closing the panel retains the selection. | Escape clears the feature and closes the panel. |
+| Set a starting point | Choose **Route from here** or **Isochrone from here**. The bottom chip centers the map on the saved point. Its × removes it. | Activate either action with Enter, then Tab to the clear button. |
+| Change layers | Open **Layers** and use a switch, opacity slider or preset. | L opens Layers. Space toggles a switch. Arrow keys adjust a slider and Home or End sets its endpoint. I opens Map info. |
+| Find a place | Click the search field or bookmark icon. Select a result to fly there. | Press / to search or B for bookmarks. Arrow keys navigate results. Enter selects and Escape dismisses. |
+| Change camera | Use the bottom toolbar. Orbit again stops rotation. Dragging the map also stops it. | 1 gives top-down, 2 isometric, 3 street-level and 4 orbit. Escape stops orbit. |
+
+Try `hitec ctiy` and select the area. The bookmarks identify the HITEC City area, the lakes Durgam Cheruvu and Hussain Sagar, and the Charminar landmark. The search worker loads on the first nonempty query. It ranks normalized names, word prefixes, substrings and bounded edit distances for 11,947 local area, station, amenity, park, lake and landmark records. Coverage depends on the snapshot. This is place search without address geocoding. The flight uses a 1.8 s MapLibre arc. The street preset is a pitched 3D map at zoom 19.2 and 68° around the current center. It has no panoramic imagery. With reduced motion, the map jumps to targets and each Orbit press advances 30°.
+
+**Transit** retains amber rail, labels and muted road, water and park context. **Roads only** leaves just the road network over the background and any enabled cinematic effects. **Full city** restores all seven groups at full opacity. Setting a slider to zero removes that group from picking and the legend. A switch preserves its prior nonzero opacity. Turning a switch back on after zero restores full opacity. The controls and shaders share the values in `src/config.mjs`.
+
+In the HITEC view, inspect the metro icon or platform, the clinic just north of the station and the round office tower northwest of it. Pick the roof and wall to confirm that both identify the same building. The card distinguishes reported heights, type defaults and floor-count estimates. Attributes absent from the source are omitted. For an overlap check, switch to Roads only and tap the station location again to inspect the underlying road.
+
+The origin actions set **one session-only point**. Choosing another replaces it. They dispatch `hyd:origin` on the document with `{mode, center: [longitude, latitude], name}` or `null` on removal. Route calculation and travel-time contours belong to a later phase. These actions do not fetch the routing graph.
+
+### Picking and static indexes
+
+Pointer motion restarts a 75 ms debounce. Moving the camera or leaving the map cancels pending hover work. Clicks and taps pick immediately. Native symbol and street hits use MapLibre's rendered-feature spatial index. The Three.js transport geometry uses a local grid of deck spans and station platforms. Building workers index each tile's merged geometry by cell and feature ID, including clipped parts. A screen ray tests only triangles in candidate cells. The renderer highlights matching index ranges on the original mesh. Eviction releases the mesh and its index together. Slider changes share one animation-frame update. Hover uses canvas drawing-buffer dimensions and CSS transforms without DOM layout measurements.
+
+A selected road follows the entire unsimplified OSM way and all identically named ways connected through shared source coordinates. Unnamed ways keep their individual identities. Disconnected carriageways, gaps and changes of name can end a highlight. The first fragment appears immediately. Panning retains the completed geometry across tile boundaries. Try Raj Bhavan Road along the west bank of Hussain Sagar. In the Network panel expect one HTTP 206 response for `street-pages-*.bin` on selection. Rapid selections cancel stale requests.
+
+| Generated input | Snapshot bytes | Use |
+| --- | ---: | --- |
+| `data/bookmarks.json` | 530 | Four mapped anchors included in the deferred controls |
+| `data/interaction.bin` | 60,332 | Compressed road directory, elevated way and station attributes |
+| `data/street-pages.bin` | 9,376,992 | 383 independently gzipped pages for 202,246 ways in 195,616 connected groups |
+| `data/search.bin` | 234,774 | Compressed place names and coordinates read in the worker |
+
+The browser requests a single page of at most 99,859 compressed bytes in this snapshot. This asset is independent of the Phase 1 routing graph. Vite places these binary inputs under hashed names in `dist/assets/`. With the intermediate city and point sequences, area and site anchors and platform JSON present, run `node src/data/interaction.mjs` to regenerate just these four files. The complete `npm run data:generate` command includes this step. The tests decompress every page, verify the directory and all way memberships, check the four bookmarked names and exercise pitched picking. No additional dependencies or manual downloads are needed to run the committed snapshot.
+
+### Phase 5 measurements
+
+The production build reports **245,372 bytes** of initial main-thread JavaScript gzipped, with 132,312 additional startup worker bytes. The controls load separately at 5,953 bytes. The 3D module adds 143,702 bytes, the geometry worker 38,260 and the search worker 1,340. The initial guard counts main-thread code through the first native map frame. Including both startup workers gives 377,684 bytes.
+
+Chromium at 1280 × 800 with Vulkan SwiftShader reached the opening map in 1.481 s and the initial MapLibre load event in 2.103 s with simulated 9 Mbps download and 50 ms latency. The longest observed startup task in that run was 489 ms. The **50 ms startup task budget is missed**.
+
+| HITEC City, Cinematic | FPS | Median frame | p95 frame | Last frame draws | Last frame triangles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Settled, six seconds | 21.9 | 43.9 ms | 62.6 ms | 141 | 71,747 |
+| Repeated hover, select and clear | 14.3 | 70.7 ms | 96.7 ms | 142 | 71,749 |
+
+The sample covered 12 building tiles, 4,266 footprint fragments and 48,624 building triangles. The second run moved between nine points on roofs, platforms, symbols and streets, selected each and pressed Escape. The browser recorded no tasks over 50 ms during either measurement window. The **60 fps desktop target was missed on this software renderer**. GPU-backed laptop and phone performance and a ten-minute memory run remain unverified. Touch behavior was checked in mobile emulation.
+
+### New files in Phase 5
+
+- Data generation uses `src/data/interaction.mjs` and the four generated inputs above.
+- Shared feature types and picking use `src/core/features.ts`, `src/layers/picking.ts`, `src/layers/streets.ts` and `src/utils/spatial.mjs`.
+- Search uses `src/utils/search.ts`, `src/workers/search.ts` and `src/ui/search.ts`.
+- Controls use `src/ui/interactions.ts`, `src/ui/interaction.css`, `src/ui/camera.ts` and `src/ui/card.ts`.
+- The new tests are in `test/interaction.test.mjs`. Existing real-tile tests also check picking metadata.
+
 ## Verify the build
 
 ```sh
@@ -26,7 +83,7 @@ npm run size
 npm run data:verify
 ```
 
-The build runs the tests, strict TypeScript checks and bundle size check. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. After the native map loads, a dynamic import starts the 3D engine. The size check lists that chunk separately. No routing, isochrone or query worker starts.
+The build runs the tests, strict TypeScript checks and bundle size check. `npm run size` reads the Vite production manifest and sums each separately gzip-compressed main-thread file once. This includes the automatic MapLibre import, even though it uses dynamic import. The build fails at 250,000 bytes. It reports the PMTiles and MapLibre worker scripts separately. They are fetched when the map starts. The controls load after the first map frame and the 3D engine starts after the native map loads. The size check lists both deferred chunks and the on-demand building and search workers separately. No routing or isochrone worker starts.
 
 In developer tools, verify that requests for `data/city.pmtiles` return HTTP 206. With buildings enabled at zoom 13 or higher, `data/buildings.pmtiles` should also return HTTP 206 after the native map loads. The road graph remains unloaded. The Performance API exposes `hyd:map` for the rendered center and at least 60% of the requested tiles, and `hyd:complete` for MapLibre's initial load event. The opening fade takes up to 150 ms. The first custom render sets `hyd:visuals`. The most recent effect starts at `hyd:reveal` and ends on the first crisp frame at `hyd:settled`. Test frame pacing and long tasks on hardware-accelerated devices. A software WebGL session cannot certify the laptop or phone budgets.
 
@@ -37,12 +94,12 @@ Open the server URL with `?profile=hitec` to go directly to the benchmark view. 
 - **Map info** shows building detail level, visible tile count, footprint fragments, submitted building draw calls, triangles and window lighting. A footprint split across tiles can contribute multiple fragments. Profiling also shows full-frame draws and triangles for both renderers, including clipping masks. These are submitted primitives before rasterization. The camera and enabled layers affect the totals.
 - **Layers** switches roads, rail and metro, 3D buildings, water, parks, POIs and labels independently. The collapsible **Legend** follows the enabled layers and zoom thresholds. It lists eligible icon types even when there are no matching POIs in the viewport. On smaller screens the key starts collapsed.
 - **Windows** in Layers offers Auto, Day and Night. Auto follows Hyderabad time, using 18:30 to 06:00 IST as a fixed night interval. Use Night at zoom 17 or closer to see lit windows. Each wall uses procedural, feature-seeded GLSL cells with distance filtering. No textures or live occupancy data are used. Clean keeps the static 3D lighting.
-- **Buildings** start at zoom 13. Lower zoom tiles use oriented boxes and omit small footprints. Complex holes and tile-edge footprints retain polygon geometry. Zoom 16 switches to detailed footprints, preserving courtyards. A dedicated worker reads local PMTiles byte ranges, decodes polygon rings, clips tile buffers, triangulates roofs and extrudes walls to the stored height in metres. Each tile transfers one indexed batch. The renderer tests tile prisms against the camera frustum, cancels obsolete requests and disposes evicted geometry. The cache targets 80 tiles or 80 MiB of geometry, with active tiles retained.
+- **Buildings** start at zoom 13. Lower zoom tiles use oriented boxes and omit small footprints. Complex holes and tile-edge footprints retain polygon geometry. Zoom 16 switches to detailed footprints, preserving courtyards. A dedicated worker reads local PMTiles byte ranges, decodes polygon rings, clips tile buffers, triangulates roofs and extrudes walls to the stored height in metres. Each tile transfers one indexed batch. The renderer tests tile prisms against the camera frustum, cancels obsolete requests and disposes evicted geometry. The cache targets 80 tiles or 80 MiB of geometry and estimated picking data, with active tiles retained.
 - **Height data** comes from the Phase 1 blend. Of 1,650,497 building records, 1,648,608 have a type-based default, 1,717 use floor counts, 170 use Overture heights and 2 use OSM heights. The shader interpolates a muted height ramp at 4, 25 and 90 metres. The estimated heights and local lighting are unsuitable for surveying.
 - **POIs and names** use 13 glyphs drawn once into a high-DPI sprite sheet. MapLibre packs the glyphs into its native symbol atlas. Placement uses cross-source collision detection, category priorities, alternate label anchors, high-contrast halos and a minimum configured size of 12 px. Metro symbols start at zoom 12.5, curated landmarks at 12.6, technology parks at 13.5 and hospitals at 14. Secondary categories appear progressively through zoom 17. The temple glyph requires a matching worship-site name. Unclassified places of worship use a generic glyph.
 - **Metro** uses the amber elevated network and station labels from OSM. The snapshot has limited explicit platform geometry. The 59 schematic platform markers use the nearest mapped elevated track tangent within 90 metres of a station. They have an illustrative width of 17 m and length of 130 m. The compiler filters under-construction stations from this alignment, omits an unmatched stop, and suppresses four duplicate station records. Distinct named lines at interchanges remain separate.
 
-### Phase 4 benchmark
+### Historical Phase 4 benchmark (commit f50bc0e)
 
 The measured desktop viewport was 1280 × 800, with a 1280 × 686 WebGL canvas at pixel ratio 1. HITEC City was centered at 78.383232° E, 17.448967° N, zoom 16.55, pitch 55°, bearing −32°. The night test used Cinematic with all layers enabled and 12 settled building tiles. Chromium 156 reported ANGLE Vulkan SwiftShader on Linux. This is a CPU-based WebGL implementation. **The 60 fps target was missed in this environment. Hardware desktop and phone results remain unverified.**
 
@@ -54,7 +111,7 @@ The measured desktop viewport was 1280 × 800, with a 1280 × 686 WebGL canvas a
 
 Counts are the most recent frame of each sample. The settled measurement used 106 frame intervals and 4,266 footprint fragments. WebGL timer queries measured 9.13 ms median for the building pass and zero disjoint events. The pan sampled 61 intervals while dragging about 107 pixels horizontally and 42 vertically and returning. No long tasks were reported in those measurement windows. A separate simulated 9 Mbps, 50 ms latency startup reached the opening map at 1.587 s and initial MapLibre load at 2.119 s. Startup included tasks up to 412 ms, exceeding the 50 ms target. Ten-minute memory stability remains unverified.
 
-The production build measured 247,182 bytes of initial main-thread JavaScript gzipped. Startup worker scripts add 132,312 bytes. Three.js and visual passes add 139,777 deferred bytes and the building worker adds 37,740 deferred bytes. The size guard applies to the initial main-thread code.
+The Phase 4 production build measured 247,182 bytes of initial main-thread JavaScript gzipped. Startup worker scripts add 132,312 bytes. Three.js and visual passes add 139,777 deferred bytes and the building worker adds 37,740 deferred bytes. The size guard applies to the initial main-thread code.
 
 For a hardware check, open `?profile=hitec`, choose Cinematic and Night, wait for tiles to finish, then run the following in the browser console. To reproduce the pan, drag the map during the six-second sample. For a comparison, switch off 3D buildings, call `hydProfile.hitec()` to restore the camera, and repeat.
 
@@ -69,7 +126,7 @@ The report includes `renderer`, `fps`, frame percentiles, `submitted`, `building
 ## Test the visual style
 
 1. On a browser with WebGL 2 and native gzip stream support, start at Hussain Sagar. Cinematic adds small wave highlights on the lake, a faint metric grid, cyan pulses along motorway, trunk and primary ways, and distance fog at an angle. Pitch and rotate to check the ground alignment. Zoom in to see the grid change from 1 km to 100 m and fade at street scale.
-2. Hover a road or tap to pin it. Its OSM way turns magenta. The soft halo is limited to the highlighted way in Cinematic. Select the pinned way again, tap empty space or press Escape to clear. A named road may consist of several distinct OSM ways.
+2. Hover a road for a magenta preview. Click or tap to pin its complete connected geometry. Cinematic adds a soft halo to the highlight. Tap empty space or press Escape to clear.
 3. Switch to Clean. The geometry, structural shading and solid selection remain, while animated pulses, ripples, glow, grid, fog, vignette and reveal are off. There is no continuous repaint in this mode. Switch back to Cinematic for one 800 ms scan with brief color separation. No frame is sampled after the effect ends. Reduced motion starts in Clean and takes effect on a live system preference change. The buttons allow explicit opt-in during that session. A saved Clean choice persists when storage is available.
 4. Look along a flyover or the metro at zoom 17 or higher and pitch 60°. Piers and a ground shadow separate the decks from the streets. The positions of piers and approach ramps are schematic. Elevation is based on positive `offset_m`, using the pipeline's OSM layer and bridge rules, with 1.35× vertical exaggeration. There is no terrain model. Nearby elevated ways share endpoint heights. Stations and labels remain native map symbols.
 5. In the network panel, check that the map opens before the Three.js chunk and `visual-*.bin` load. If the mesh or the deferred module is unavailable, the native map remains navigable with an effects warning. Use the retry button after a WebGL context loss.
@@ -128,7 +185,7 @@ In a separate simulated fast 4G run at 9 Mbps down and 50 ms latency, the first 
 | `src/layers/` | Native paint, label priorities, icon atlas, Three.js passes, tile culling and selection |
 | `src/ui/` | Vanilla CSS, shell, input, accessibility and camera readouts |
 | `src/shaders/` | Custom GLSL under `visual/` and packaging of the pinned MapLibre shader sources |
-| `src/workers/` | Archive reads, decompression, footprint decoding and merged geometry with transferable buffers |
+| `src/workers/` | Offline fuzzy place search, archive reads, footprint decoding, spatial indexing and merged geometry |
 | `src/data/`, `src/utils/` | Reproducible data processing, mesh compilation, spatial math and verification |
 | `scripts/budget.mjs`, `test/` | Bundle accounting and tests |
 
@@ -194,7 +251,7 @@ npm run data:verify
 ```
 
 - **`data:fetch`** downloads the dated [India PBF from Geofabrik](https://download.geofabrik.de/asia/india/india-261201.osm.pbf) and [Overture 2026-12-16.0 STAC index](https://stac.overturemaps.org/2026-12-16.0/collections.parquet). DuckDB selects the building partitions whose extents intersect Hyderabad. Node retrieves the selected public GeoParquet file over HTTPS. DuckDB filters row groups, repairs invalid polygons, intersects boundary footprints with the box and writes `work/hyderabad.parquet`. Input files are pinned in `src/config.mjs`. Downloads resume via HTTP ranges and cached files are rechecked.
-- **`data:generate`** requires the fetched inputs. It runs osmium's smart extract with complete ways and multipolygons, then exports filtered GeoJSON sequences. Node assigns zoom priorities and builds the graph before simplification. DuckDB computes point-on-surface positions for area POIs and joins the building sources. Tippecanoe produces both archives, including the final bbox clip of complete OSM ways. The verifier runs before `data/snapshot/` is replaced. The final steps regenerate `data/areas.geojson` and `data/visual.bin` from the original OSM geometry. Single interior anchors prevent duplicate lake and park labels at tile edges. To rebuild the mesh alone with an existing `work/city.geojsonl`, run `node src/data/mesh.mjs`. Recompile it when changing the bounds, class ordering, major roads, metro classes, miter limit, pier spacing or ramp length. The final detail compiler also writes `data/sites.geojson` and `data/platforms.json`. The former contains 21 named OSM polygon anchors selected from landmark and technology park candidates. The latter includes track alignments and duplicate station IDs. Regenerate these two files with `node --env-file-if-exists=.env src/data/details.mjs` using the intermediate OSM, city and point GeoJSON sequences. Commit all four assets alongside the snapshot directory with configuration changes.
+- **`data:generate`** requires the fetched inputs. It runs osmium's smart extract with complete ways and multipolygons, then exports filtered GeoJSON sequences. Node assigns zoom priorities and builds the graph before simplification. DuckDB computes point-on-surface positions for area POIs and joins the building sources. Tippecanoe produces both archives, including the final bbox clip of complete OSM ways. The verifier runs before `data/snapshot/` is replaced. The final steps regenerate `data/areas.geojson` and `data/visual.bin` from the original OSM geometry. Single interior anchors prevent duplicate lake and park labels at tile edges. To rebuild the mesh alone with an existing `work/city.geojsonl`, run `node src/data/mesh.mjs`. Recompile it when changing the bounds, class ordering, major roads, metro classes, miter limit, pier spacing or ramp length. The final detail compiler also writes `data/sites.geojson` and `data/platforms.json`. The former contains 21 named OSM polygon anchors selected from landmark and technology park candidates. The latter includes track alignments and duplicate station IDs. Regenerate these two files with `node --env-file-if-exists=.env src/data/details.mjs` using the intermediate OSM, city and point GeoJSON sequences. The interaction compiler then generates the four files listed in Phase 5. Commit all eight derived assets alongside the snapshot directory with configuration changes.
 - **`data:refresh`** runs fetch, generation and build in order. It reuses the pinned cache. Changing the snapshot date is an explicit configuration change. Retain raw inputs for archival work because providers rotate old releases. Tool versions, input dates and checksums matter. Parallel geometry processing or a different tool version may change byte ordering.
 - **`build`** assembles and validates deployable files from the committed parts. **`data:verify`** performs the full structural checks on those assembled files.
 
@@ -256,7 +313,7 @@ Each edge connects consecutive unsimplified way nodes. Shared OSM IDs create jun
 
 ## Static hosting
 
-Upload the whole `dist/` directory to a static origin. Keep `index.html`, the `assets/` and `data/` directories, and the license files together. Serve JavaScript and worker files with a JavaScript MIME type. Enable gzip or Brotli for JavaScript, CSS, JSON and GeoJSON. If hosting the data separately, keep all four data files under a common versioned prefix and update the archive URL in `src/main.ts`. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Serve `assets/visual-*.bin` verbatim as `application/octet-stream` without a Content-Encoding header. The client unpacks its internal gzip stream. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
+Upload the whole `dist/` directory to a static origin. Keep `index.html`, the `assets/` and `data/` directories, and the license files together. Serve JavaScript and worker files with a JavaScript MIME type. Enable gzip or Brotli for JavaScript, CSS, JSON and GeoJSON. If hosting the data separately, keep all four data files under a common versioned prefix and update the archive URL in `src/main.ts`. Keep PMTiles bytes unchanged. Serve archives as `application/vnd.pmtiles` or `application/octet-stream`, the graph as `application/octet-stream` and metadata as `application/json`. Disable HTTP gzip/Brotli transformations on PMTiles. Serve all `assets/*.bin` files verbatim as `application/octet-stream` without a Content-Encoding header. The client unpacks internal gzip streams. Byte-range support must include `assets/street-pages-*.bin`. Support GET and HEAD, byte ranges, HTTP 206 and a valid `Content-Range`. For cross-origin use, allow the map's origin and the `Range` request header and expose `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag`. Cache versioned files immutably and publish all files together.
 
 Replace the example origin with the deployment directory.
 
