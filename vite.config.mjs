@@ -12,6 +12,7 @@ const fields={typescript:{removeClassFieldsWithoutInitializer:true},assumptions:
 export default defineConfig(({mode})=>({
   base:'./',
   define:{
+    "import.meta.env.HYD_ANALYTICS":JSON.stringify(process.env.VERCEL_ENV==="production"),
     __HYD_ARCHIVES__:JSON.stringify(tileDelivery(mode).paths),
     __HYD_DUPLICATES__:JSON.stringify(JSON.parse(readFileSync('data/platforms.json','utf8')).duplicates)
   },

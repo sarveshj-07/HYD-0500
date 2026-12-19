@@ -555,3 +555,7 @@ npm run data:check-host -- http://localhost:4173/data/ --production
 ## Credits and distribution
 
 The derived database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Credit [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [Geofabrik](https://download.geofabrik.de/) and the [Overture Maps Foundation](https://docs.overturemaps.org/attribution/). The Overture building inputs include [Google Open Buildings](https://sites.research.google/open-buildings/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) under ODbL. These data have been clipped, joined, simplified and enriched with estimates. Keep attribution visible in downstream maps and preserve applicable database share-alike and access obligations when distributing the data.
+
+## Visitor counts
+
+Vercel production builds load `@vercel/analytics` asynchronously. See **Vercel → hyd-0500 → Analytics** for visitors and page views. The page URL omits query strings and shared map fragments. No custom map interaction events are sent. Local and preview builds skip analytics.

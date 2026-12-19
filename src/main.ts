@@ -76,3 +76,12 @@ window.addEventListener('pagehide',event=>{
   archive.stop()
   closeShell()
 })
+
+// Shared map URLs can contain route endpoints and selections. Count the page
+// without sending the query string or the map state stored in the fragment.
+if (import.meta.env.HYD_ANALYTICS) {
+  void import('@vercel/analytics').then(({inject})=>inject({
+    mode:'production',
+    beforeSend:event=>({...event,url:location.origin+location.pathname})
+  })).catch(()=>{ /* Analytics blockers must never interrupt the map. */ })
+}

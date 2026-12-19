@@ -23,6 +23,7 @@
     "profile": "node scripts/profile.mjs"
   },
   "dependencies": {
+    "@vercel/analytics": "2.0.1",
     "maplibre-gl": "5.24.2",
     "pmtiles": "4.5.0",
     "suncalc": "2.1.4",
